@@ -1,0 +1,13 @@
+[Unit]
+Description=yyfs NAS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/yyfsd
+Restart=always
+RestartSec=2
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

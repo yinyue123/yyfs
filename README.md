@@ -2,7 +2,7 @@
 
 Web interface for a network attached storage server. On a large screen it looks and works like a desktop with windows and a Dock. On a phone-sized screen it becomes a home screen with full-screen apps, a window switcher and a floating ball.
 
-This is the front end only. There is no server yet: files live in the browser (IndexedDB), and hardware figures are samples.
+The front end is not connected to the backend yet: files live in the browser (IndexedDB), and hardware figures are samples.
 
 ## Run
 
@@ -45,3 +45,28 @@ bun run build && bun run start
 ## Shortcuts
 
 `Ctrl/⌘ K` search, `F3` all windows, `Alt W` close window.
+
+## Backend
+
+Written in C. The plan is in [backend.md](backend.md); step 1 (connecting) is built, and the web interface does not use it yet.
+
+| Program | Runs on | Does |
+| --- | --- | --- |
+| `yyfs-hub` | a small public server | login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
+| `yyfsd` | the NAS | accepts clients over WebRTC data channels |
+| `yyfs-cli` | anywhere | pairs a NAS and tests the connection |
+
+```sh
+make                 # build/yyfs-hub, build/yyfsd, build/yyfs-cli; needs only gcc and make
+make test            # hub, NAS, clients and Chrome on this machine
+sudo tests/nat.sh    # two NATs, blocked UDP and a dropped line, in network namespaces
+```
+
+Set up, starting from `deploy/hub.ini` and the two `.service` files:
+
+```sh
+yyfs-hub adduser anna                          # on the public server; prints the authenticator key
+yyfs-cli login https://hub.example.com anna    # anywhere
+yyfs-cli code home                             # prints the command to run on the NAS
+yyfs-cli test home                             # path, delay and speed
+```

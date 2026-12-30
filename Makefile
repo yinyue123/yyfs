@@ -1,0 +1,71 @@
+# yyfs backend. The web client is built separately (package.json).
+#
+#   make          hub, NAS daemon and command line client, in build/
+#   make test     build and run the backend tests
+#   make SAN=1    the same with the address and undefined behaviour sanitizers, in build/san/
+#
+# Third-party libraries are compiled from third_party/ and linked in.
+
+CC    ?= cc
+OPT   ?= -O2 -g
+B     := build
+ifeq ($(SAN),1)
+B     := build/san
+OPT   := -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+endif
+
+EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_EPOLL=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_LINUXAIO=0 -DEV_USE_IOURING=0 \
+           -DEV_USE_INOTIFY=0 -DEV_USE_EVENTFD=1 -DEV_USE_SIGNALFD=0 -DEV_USE_TIMERFD=0 -DEV_USE_MONOTONIC=1 \
+           -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0
+DEFS    := -D_GNU_SOURCE $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
+           -DINI_ALLOW_INLINE_COMMENTS=1 -DINI_STOP_ON_FIRST_ERROR=1 -DINI_MAX_LINE=1024
+INCS    := -Icommon -Irtc -Ithird_party/libev -Ithird_party/inih -Ithird_party/cjson -Ithird_party/picohttpparser \
+           -Ithird_party/crypt_blowfish -Ithird_party/mbedtls/include -Ithird_party/usrsctp/usrsctplib
+CFLAGS  += $(OPT) -std=gnu11 -fno-strict-aliasing -ffunction-sections -fdata-sections $(INCS) $(DEFS)
+WARN    := -Wall -Wextra -Wno-unused-parameter -Wshadow -Wformat=2 -Wno-format-truncation
+LDFLAGS += -Wl,--gc-sections
+LIBS    := -lm -lpthread
+SCTP_DEFS := -D__Userspace__ -DSCTP_SIMPLE_ALLOCATOR -DSCTP_PROCESS_LEVEL_LOCKS -DHAVE_SYS_QUEUE_H -DHAVE_STDATOMIC_H
+
+TP_SRC := third_party/libev/ev.c third_party/inih/ini.c third_party/cjson/cJSON.c third_party/picohttpparser/picohttpparser.c \
+          third_party/crypt_blowfish/crypt_blowfish.c $(wildcard third_party/mbedtls/library/*.c) \
+          $(wildcard third_party/usrsctp/usrsctplib/*.c third_party/usrsctp/usrsctplib/netinet/*.c third_party/usrsctp/usrsctplib/netinet6/*.c)
+obj     = $(1:%.c=$(B)/obj/%.o)
+COMMON := $(wildcard common/*.c)
+RTC    := $(wildcard rtc/*.c)
+HUB    := $(wildcard hub/*.c)
+NAS    := $(wildcard nas/*.c)
+CLI    := $(wildcard cli/*.c)
+
+all: $(B)/yyfs-hub $(B)/yyfsd $(B)/yyfs-cli
+
+$(B)/libthird.a: $(call obj,$(TP_SRC))
+	ar rcs $@ $^
+$(B)/librtc.a: $(call obj,$(COMMON) $(RTC))
+	rm -f $@; ar rcs $@ $^
+
+$(B)/obj/third_party/usrsctp/%.o: third_party/usrsctp/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SCTP_DEFS) -w -c $< -o $@
+$(B)/obj/third_party/%.o: third_party/%.c common/rd_mbedtls_config.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -w -c $< -o $@
+$(B)/obj/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
+
+$(B)/yyfs-hub: $(call obj,$(HUB)) $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+$(B)/yyfsd: $(call obj,$(NAS)) $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+$(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+test: all
+	node tests/backend.mjs $(B)
+
+clean:
+	rm -rf build
+
+-include $(patsubst %.o,%.d,$(call obj,$(COMMON) $(RTC) $(HUB) $(NAS) $(CLI)))
+.PHONY: all test clean
