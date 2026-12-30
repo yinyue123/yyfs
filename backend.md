@@ -61,10 +61,10 @@
 
 ## Photos, movies, downloads, terminal
 - Photos: the NAS makes a thumbnail and a 2048 px preview. The original loads only when you click **Original**.
-- Movies: played as is if the client and network can handle it. Otherwise FFmpeg re-encodes in short pieces, so seeking works and quality follows network speed.
-- Encoding uses the GPU (VAAPI, Quick Sync, NVENC) and falls back to software. Clients decode in hardware, then software.
+- Movies: played as is if the browser can. Otherwise, or when a lower resolution is chosen in the player, FFmpeg converts while you watch and starts anew where you jump to. The resolution is chosen by hand; following the network speed by itself comes later.
+- Encoding is in software now. The GPU (VAAPI, Quick Sync, NVENC) comes once it can be tested on the real NAS, with software as the fallback. Clients decode in hardware, then software.
 - Phone backup: skips photos already on the NAS and resumes. Android runs in the background; iOS limits background time, so large backups need the app open.
-- BT: `yyfsd` controls Transmission as a separate process, since the good BT libraries are C++. Add a magnet link or file from any client.
+- BT: `yyfsd` controls Transmission as a separate process, since the good BT libraries are C++. Add a magnet link or file from any client. Downloads are hidden until complete, then move to Downloads under a free name and are no longer shared with others.
 - Terminal: a real shell as a normal user, not root. It keeps running if the connection drops.
 
 ## People

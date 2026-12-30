@@ -655,7 +655,7 @@ void files_data(session_t *s, const uint8_t *d, size_t n)
 
 /* ---------------- dispatch ---------------- */
 
-static int has_space(session_t *s, long id)
+int files_space(session_t *s, long id)
 {
     char err[300];
     if (!s->space)
@@ -683,7 +683,7 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
         session_error(s, 0, "bad_request", "a file request needs an id");
         return 1;
     }
-    if (!has_space(s, id))
+    if (!files_space(s, id))
         return 1;
     if (!strcmp(t, "fs.cancel")) {
         long which = (long)msg_num(d, "id", 0);

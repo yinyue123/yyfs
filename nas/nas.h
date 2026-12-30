@@ -19,4 +19,8 @@ void session_hub_message(cJSON *m); /* session.start, signal, session.turn, sess
 void session_resume_all(void);       /* connected to the hub again */
 void session_end_all(void);
 
+/* bt.c */
+void bt_init(void);
+void bt_end(void); /* then the loop ends */
+
 #endif

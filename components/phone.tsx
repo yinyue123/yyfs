@@ -29,7 +29,7 @@ export function StatusBar({ light }: { light: boolean }) {
   );
 }
 
-const GRID: AppId[] = ["files", "mail", "photos", "terminal", "store", "news", "tips", "monitor", "docker", "movies", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
+const GRID: AppId[] = ["files", "mail", "photos", "terminal", "store", "news", "tips", "monitor", "docker", "movies", "downloads", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
 function HomeIcon({ id, label = true }: { id: AppId; label?: boolean }) {
   const open = useWM((s) => s.open), n = useWM((s) => s.wins.filter((w) => w.app === id).length);
   const press = useLongPress((e) => showMenu(e, [{ label: `Open ${APPS[id].name}`, onClick: () => open(id) }, { label: "New window", disabled: !!APPS[id].single && n > 0, onClick: () => open(id, {}, true) }, pinItem(id), ...(n ? [{ label: "Close its windows", danger: true, onClick: () => useWM.getState().quit(id) }] : [])]));

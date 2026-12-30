@@ -1,9 +1,11 @@
 // The web client in Chrome against a real hub and NAS.  node tests/web.mjs [build-dir] [screenshot-dir]
-// Needs `bun run build:hub`, Chrome, root (the NAS runs as "nobody"), and ffmpeg ($FFMPEG or on PATH) for previews.
+// Needs `bun run build:hub`, Chrome, root (the NAS runs as "nobody"), ffmpeg ($FFMPEG or on PATH) for previews and
+// movies, and Transmission 4 on PATH, or an unpacked copy of its packages in $TRANSMISSION (their usr folder).
 import { spawn, spawnSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
+import http from "node:http";
 import path from "node:path";
 import puppeteer from "puppeteer-core";
 import sharp from "sharp";
@@ -13,6 +15,8 @@ const dir = fs.mkdtempSync(path.join(tmpdir(), "yyfs-web-")), f = (n) => path.jo
 fs.chmodSync(dir, 0o755);
 for (const b of ["yyfs-hub", "yyfsd"]) fs.copyFileSync(path.join(root, process.argv[2] ?? "build", b), f(b));
 if (process.env.FFMPEG) { fs.copyFileSync(process.env.FFMPEG, f("ffmpeg")); fs.chmodSync(f("ffmpeg"), 0o755); }
+const TR = process.env.TRANSMISSION, bt = !!TR || spawnSync("which", ["transmission-daemon"]).status === 0;
+const tool = (n) => { if (!TR) return n; if (!fs.existsSync(f("tr"))) fs.cpSync(TR, f("tr"), { recursive: true }); fs.writeFileSync(f(n), `#!/bin/sh\nLD_LIBRARY_PATH=${f("tr/lib/x86_64-linux-gnu")} TRANSMISSION_WEB_HOME=/nonexistent exec ${f("tr/bin/" + n)} "$@"\n`, { mode: 0o755 }); return f(n); };
 const procs = [];
 let passed = 0, failed = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -64,7 +68,7 @@ async function main() {
   fs.writeFileSync(f("hub.ini"), `[server]\nhost = localhost\nstate_dir = ${f("hub")}\n[http]\nlisten = 127.0.0.1:18090\nweb_root = ${path.join(root, "out")}\n[turn]\nlisten = 0.0.0.0:13490\npublic_ip = 127.0.0.1\nallow_private_peers = yes\n`);
   const add = spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n", encoding: "utf8" }), secret = /^ {2}([A-Z2-7]{32})$/m.exec(add.stdout)[1];
   fs.mkdirSync(f("nas")); fs.mkdirSync(f("files"));
-  fs.writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[files]\nroot = ${f("files")}\n[terminal]\nshell = /bin/bash\n${process.env.FFMPEG ? `[media]\nffmpeg = ${f("ffmpeg")}\n` : ""}`);
+  fs.writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[files]\nroot = ${f("files")}\n[terminal]\nshell = /bin/bash\n${bt ? `[bt]\nprogram = ${tool("transmission-daemon")}\nport = 51718\n` : ""}${process.env.FFMPEG ? `[media]\nffmpeg = ${f("ffmpeg")}\n` : ""}`);
   const disk = f("files/anna"), D = (p) => path.join(disk, p), has = (p) => fs.existsSync(D(p)), text = (p) => (has(p) ? fs.readFileSync(D(p), "utf8") : null);
   let nas, hub = start(f("yyfs-hub"), ["-c", f("hub.ini"), "-v"]);
   await until("the hub", () => /yyfs-hub .*NAS/.test(hub.log));
@@ -176,6 +180,72 @@ async function main() {
     check("jumps to another place in it", await soon(async () => { const t = await time(); return t[0] > t[1] - 1.8; }), JSON.stringify(await time()));
     await shot("7-movie");
 
+    // --- movies the browser cannot play, other resolutions, speed
+    if (process.env.FFMPEG || spawnSync("ffmpeg", ["-version"]).status === 0) {
+      const ff = process.env.FFMPEG ? f("ffmpeg") : "ffmpeg", make = (name, ...codec) => { const r = spawnSync(ff, ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=25:duration=90", "-f", "lavfi", "-i", "sine=frequency=440:duration=90", ...codec, f(name)], { encoding: "utf8" }); if (r.status) throw new Error(r.stderr); fs.renameSync(f(name), D("Movies/" + name)); };
+      make("Old film.avi", "-c:v", "mpeg4", "-q:v", "6", "-c:a", "libmp3lame"); make("Cinema sound.mkv", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "ac3"); own(disk);
+      const vid = () => page.evaluate(() => { const v = document.querySelector("video"); return v ? { t: v.currentTime, d: v.duration, h: v.videoHeight, rate: v.playbackRate, paused: v.paused, conv: v.src.startsWith("blob:"), sound: v.webkitAudioDecodedByteCount, err: v.error?.message ?? document.querySelector(".player .empty")?.innerText } : {}; });
+      const film = async (name) => { await label("Back to Movies").catch(() => {}); await see(name); await page.evaluate((x) => [...document.querySelectorAll(".mv")].find((e) => e.innerText.includes(x)).click(), name); };
+      const plays = async (test, ms = 15000) => { let a = await vid(); return soon(async () => { const b = await vid(), ok = b.t > (a.t ?? 0) + 0.3 && b.t < (a.t ?? 0) + 5 && test(b); if (!(b.t >= a.t && b.t < a.t + 5)) a = b; return ok; }, ms); };
+      const jump = (t) => page.evaluate((x) => { document.querySelector("video").currentTime = x; }, t), menu = async (l, item) => { await label(l); await byText(item, "[role^=menuitem], .menu button"); };
+      const ffs = () => spawnSync("pgrep", ["-fc", "pipe:1"], { encoding: "utf8" }).stdout.trim();
+      await film("Old film");
+      check("converts an old film while it plays", await plays((v) => v.conv && v.h === 720 && v.sound > 0 && Math.abs(v.d - 90) < 1), JSON.stringify(await vid()) + nas.log.slice(-600));
+      let t0 = Date.now(); await jump(70);
+      check("jumps ahead in it", await plays((v) => v.t > 70 && v.t < 76), JSON.stringify(await vid())); console.log(`     playing again after ${Date.now() - t0} ms`);
+      await jump(20); check("and back", await plays((v) => v.t > 20 && v.t < 26), JSON.stringify(await vid()));
+      await menu("Playback speed", "2×");
+      await menu("Resolution", "480p");
+      check("changes the resolution at the same place, and keeps the speed", await plays((v) => v.h === 480 && v.t > 20 && v.t < 40 && v.rate === 2), JSON.stringify(await vid()));
+      await shot("7b-converted");
+      nas.kill("SIGKILL"); await sleep(1500); nas = startNas(); await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 40000 }); await jump(75);
+      check("goes on after the NAS was away", await plays((v) => v.t > 75 && v.h === 480, 25000), JSON.stringify(await vid()));
+      check("plays to the end", await soon(async () => { const v = await vid(); return v.t > v.d - 0.3 && v.d > 89; }, 25000), JSON.stringify(await vid()));
+      await menu("Playback speed", "1×"); await film("Cinema sound");
+      check("converts a film whose sound the browser lacks", await plays((v) => v.conv && v.sound > 0 && v.h === 480), JSON.stringify(await vid()));
+      await page.keyboard.press("Space"); await sleep(1500);
+      check("a paused film waits", (await vid()).paused, JSON.stringify(await vid()));
+      await film("Tidal"); await soon(async () => (await vid()).t > 0.2);
+      await menu("Resolution", "360p"); check("makes a playable film smaller too", await soon(async () => { const v = await vid(); return v.conv && v.h === 360 && v.t > 0; }), JSON.stringify(await vid()));
+      await menu("Resolution", "Original"); check("and goes back to the original", await soon(async () => { const v = await vid(); return !v.conv && v.h > 360 && v.t > 0; }), JSON.stringify(await vid()));
+      check("no conversion is left running", await soon(() => ffs() === "0", 3000), ffs());
+    } else console.log("skip converting: no ffmpeg");
+
+    // --- BitTorrent: another Transmission on this machine has the files, and a small tracker introduces them
+    if (bt) {
+      const ip = Object.values(networkInterfaces()).flat().find((a) => a.family === "IPv4" && !a.internal).address;
+      const peers = Buffer.concat([51718, 51719].map((p) => Buffer.from([...ip.split(".").map(Number), p >> 8, p & 255])));
+      const tracker = http.createServer((q, r) => r.end(Buffer.concat([Buffer.from("d8:intervali5e5:peers12:"), peers, Buffer.from("e")]))); await new Promise((r) => tracker.listen(0, r));
+      const share = f("share"); fs.mkdirSync(path.join(share, "Holiday"), { recursive: true });
+      const film = randomBytes(6e6); fs.writeFileSync(path.join(share, "Film.bin"), film); fs.writeFileSync(path.join(share, "Holiday/a.txt"), "aaa"); fs.writeFileSync(path.join(share, "Holiday/b.bin"), randomBytes(300000)); fs.writeFileSync(path.join(share, "Slow.bin"), randomBytes(5e6)); fs.writeFileSync(path.join(share, "Gone.bin"), randomBytes(5e6));
+      const made = {}; for (const n of ["Film.bin", "Holiday", "Slow.bin", "Gone.bin"]) { const r = spawnSync(tool("transmission-create"), ["-o", f(n + ".torrent"), "-t", `http://${ip}:${tracker.address().port}/announce`, path.join(share, n)], { encoding: "utf8" }); if (r.status) throw new Error(r.stderr + r.stdout); }
+      for (const n of ["Film.bin", "Holiday", "Slow.bin", "Gone.bin"]) made[n] = /urn:btih:([0-9a-fA-F]{40})/.exec(spawnSync(tool("transmission-show"), ["-m", f(n + ".torrent")], { encoding: "utf8" }).stdout)?.[1]?.toLowerCase();
+      fs.mkdirSync(f("seed")); fs.mkdirSync(f("seed/watch")); for (const n of ["Film.bin", "Holiday"]) fs.copyFileSync(f(n + ".torrent"), f(`seed/watch/${n}.torrent`));
+      fs.writeFileSync(f("seed/settings.json"), JSON.stringify({ "rpc-port": 51720, "rpc-bind-address": "127.0.0.1", "peer-port": 51719, "download-dir": share, "watch-dir": f("seed/watch"), "watch-dir-enabled": true, "dht-enabled": false, "utp-enabled": false }));
+      const seeder = start(tool("transmission-daemon"), ["-f", "-g", f("seed")]);
+      fs.writeFileSync(D("Downloads/Film.bin"), "was here before"); own(disk);
+      await dock("Downloads"); check("the Downloads app opens", await see("Nothing is downloading", 20000), await page.evaluate(() => document.querySelector(".bt")?.innerText) + nas.log.slice(-500));
+      await page.type('[aria-label="Magnet link"]', "https://example.com/film"); await page.keyboard.press("Enter");
+      check("says what is not a magnet link", await see("This is not a magnet link"));
+      await page.$eval('[aria-label="Magnet link"]', (e) => e.select()); await page.type('[aria-label="Magnet link"]', `magnet:?xt=urn:btih:${made["Film.bin"]}&dn=Film.bin&tr=${encodeURIComponent(`http://${ip}:${tracker.address().port}/announce`)}`); await page.keyboard.press("Enter");
+      const add = async (n) => { const [c] = await Promise.all([page.waitForFileChooser(), label("Add a torrent file")]); await c.accept([f(n + ".torrent")]); };
+      await sleep(500); await add("Holiday");
+      await see("Holiday"); await shot("7c-downloads");
+      check("downloads from a magnet link, and leaves the older file alone", await soon(() => has("Downloads/Film 2.bin") && fs.readFileSync(D("Downloads/Film 2.bin")).equals(film) && text("Downloads/Film.bin") === "was here before", 90000), fs.readdirSync(D("Downloads")) + (await page.evaluate(() => document.querySelector(".bt")?.innerText)));
+      check("downloads a folder from a torrent file", await soon(() => text("Downloads/Holiday/a.txt") === "aaa" && has("Downloads/Holiday/b.bin"), 30000), fs.readdirSync(D("Downloads")));
+      check("says so, and tidies up", (await see("Nothing is downloading")) && !fs.readdirSync(D("Downloads")).some((n) => n.endsWith(".torrent")) && fs.readdirSync(D("Downloads/.yyfs/bt")).length === 0);
+      await add("Slow.bin"); await see("Slow.bin"); await add("Slow.bin"); check("notices a second time", await see("downloading this already"));
+      await label("Pause Slow.bin"); check("pauses", await see("Paused"));
+      await add("Gone.bin"); await see("Gone.bin"); await label("Remove Gone.bin"); await byText("Really remove"); check("removes, with its parts", await soon(() => fs.readdirSync(D("Downloads/.yyfs/bt")).length === 1));
+      await shot("7d-downloads");
+      nas.kill("SIGTERM"); await soon(() => nas.code !== undefined, 12000); check("Transmission ends with yyfsd", spawnSync("pgrep", ["-f", f("nas/bt")]).status === 1); nas = startNas(); await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 40000 });
+      check("downloads survive a restart", (await see("Slow.bin")) && (await see("Paused")));
+      await label("Resume Slow.bin"); fs.copyFileSync(f("Slow.bin.torrent"), f("seed/watch/Slow.bin.torrent"));
+      check("and are completed", await soon(() => has("Downloads/Slow.bin") && fs.statSync(D("Downloads/Slow.bin")).size === 5e6, 120000), await page.evaluate(() => document.querySelector(".bt")?.innerText));
+      const st = fs.statSync(f("nas/bt/rpc.sock")); check("only the NAS user can control it", (st.mode & 0o077) === 0 && st.uid === 65534, st.mode.toString(8));
+      seeder.kill("SIGTERM"); tracker.close(); tracker.closeAllConnections();
+    } else console.log("skip BitTorrent: no transmission-daemon");
+
     // --- settings and the line
     await page.click('[aria-label^="Connected"]');
     check("Settings shows the connection", (await see("Your own TURN servers")) && (await see("Always use a TURN server")));
@@ -251,12 +321,15 @@ async function main() {
       ["fs.remove", { path: "/" }], ["fs.remove", { path: "/Photos" }], ["fs.move", { from: "/Photos", to: "/Documents/Photos" }], ["fs.read", { path: "/Documents" }], ["fs.read", {}], ["fs.write", { path: "/Documents/huge", bytes: 1e14 }],
       ["put", "/Documents/v.txt", "too much", {}, 3], ["put", "/Documents/empty.txt", ""], ["junk", "{"], ["junk", "[]"], ["junk", '{"t":5}'], ["bin", [1, 2]], ["bin", [255, 255, 255, 255, 1]], ["fs.read", { path: "/Documents/v.txt", offset: -5, length: 1e300 }],
       ["term.resize", { id: 99, cols: -1 }], ["fs.read", { path: "/Photos/evil.jpg", preview: 400 }], ["fs.copy", { from: "/Photos/Trip", to: "/Documents/Trip copy" }], ["fs.remove", { path: "/Documents/Trip copy" }], ["ping", {}],
+      ["media.info", { path: "/../../outside.txt" }], ["media.info", { path: "/Photos/evil.jpg" }], ["media.play", { path: "/Documents/link.txt" }], ["media.play", { path: "/Documents" }], ["media.play", {}], ["media.more", { id: 9e9, bytes: -1 }], ["media.play", { path: "/Movies/Tidal.mp4", start: 1e300, height: -7 }], ["media.nonsense", { path: "/Movies/Tidal.mp4" }], ["bt.add", { magnet: "file:///etc/passwd" }], ["bt.add", { path: "/../../outside.txt" }], ["bt.add", { path: "/Documents/v.txt" }], ["bt.add", {}], ["bt.remove", { id: "x" }], ["bt.pause", {}], ["ping", {}],
     ])})`).catch((e) => ({ error: String(e) }));
     const bad = (i) => R[i]?.t === "error" || R[i]?.t === "fs.failed";
     check("nothing leads out of the folder", Array.isArray(R) && [0, 1, 2, 3, 4, 5, 7].every(bad) && fs.readFileSync(f("outside.txt"), "utf8") === "secret" && !fs.existsSync(f("new.txt")), JSON.stringify(R));
     check("the main folders cannot be removed", [8, 9, 10].every(bad) && has("Photos") && has("Documents"));
     check("refuses senseless requests, and goes on", [11, 12, 13, 14, 22].every(bad) && R[15]?.t === "fs.saved" && has("Documents/empty.txt") && text("Documents/v.txt") === "old" && R[21]?.t === "ack" && R[26]?.t === "ack", JSON.stringify(R));
     check("a photo that is a playlist gives nothing away", bad(23), JSON.stringify(R[23]));
+    check("refuses senseless film requests", [27, 28, 29, 30, 31, 34].every(bad) && R[32]?.t === "ack" && R[41]?.t === "ack", JSON.stringify(R.slice(27)));
+    check("and download requests", [35, 36, 37, 38, 39, 40].every(bad) && R[41]?.t === "ack", JSON.stringify(R.slice(36)));
     check("copies and deletes folders", R[24]?.t === "ack" && R[25]?.t === "ack" && !has("Documents/Trip copy"), JSON.stringify([R[24], R[25]]));
     // --- many files
     fs.mkdirSync(D("Projects/many")); for (let d = 0; d < 200; d++) { fs.mkdirSync(D(`Projects/many/d${d}`)); for (let i = 0; i < 100; i++) fs.writeFileSync(D(`Projects/many/d${d}/f${i}.txt`), ""); } own(D("Projects/many"));
@@ -264,13 +337,15 @@ async function main() {
     const T = await p3.evaluate(`(${raw})([["fs.tree", {}]])`);
     check("lists 20,000 files quickly", T[0]?.d.bytes > 5e5 && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
     for (const p of procs) if (p.code === undefined) p.kill("SIGTERM");
-    check("stops cleanly", await soon(() => nas.code === 0 && hub.code === 0, 5000), nas.log.slice(-1500));
+    check("stops cleanly", await soon(() => nas.code === 0 && hub.code === 0, 12000), nas.log.slice(-1500));
+    check("leaves no program running", await soon(() => spawnSync("pgrep", ["-f", `${dir}/(nas|ffmpeg|tr/)`]).status === 1, 12000), spawnSync("pgrep", ["-fa", dir], { encoding: "utf8" }).stdout);
     const dirty = procs.filter((p) => /Sanitizer|runtime error/.test(p.log));
     check("no memory errors", !dirty.length, dirty.map((p) => p.log.slice(p.log.search(/ERROR|runtime error/)).slice(0, 3000)).join("\n"));
   } finally { await browser.close(); }
 }
 try { await main(); } catch (e) { failed++; console.log("FAIL", e.stack); for (const p of procs) console.log("--- " + p.spawnargs.slice(-4).join(" ") + "\n" + p.log.slice(-1800)); }
 for (const p of procs) if (p.code === undefined) p.kill("SIGKILL");
+spawnSync("pkill", ["-KILL", "-f", `${dir}/`]); // what a failed run left behind
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

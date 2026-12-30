@@ -53,7 +53,7 @@ Written in C. The plan is in [backend.md](backend.md). Working so far: connectin
 | Program | Runs on | Does |
 | --- | --- | --- |
 | `yyfs-hub` | a small public server | serves the web client, login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
-| `yyfsd` | the NAS | files, small versions of photos, terminal |
+| `yyfsd` | the NAS | files, small versions of photos, movie conversion with FFmpeg, BitTorrent with Transmission, terminal |
 | `yyfs-cli` | anywhere | pairs a NAS and tests the connection |
 
 ```sh
@@ -69,6 +69,7 @@ Set up, starting from the files in `deploy/`:
 1. On the public server: edit `hub.ini`, copy `out/` to its `web_root`, run `yyfs-hub adduser anna` and enter the key in your authenticator app, start `yyfs-hub`.
 2. Open `https://hub.example.com` and sign in. It shows the command to run on the NAS.
 3. On the NAS: put your user name in `yyfsd.service`, make `/etc/yyfs/nas.ini` and `/srv/yyfs` belong to that user, run the command as that user, start `yyfsd`. The page continues by itself.
+4. For photos and movies install `ffmpeg`, for BitTorrent `transmission-daemon` version 4. `yyfsd` runs its own copy, so turn the system's one off: `sudo systemctl disable --now transmission-daemon`. Forward the port in `[bt]` on your router for better speed.
 
 To let your family in, open Settings > Users, type a name and send the person the link. They get their own folders and the shared Family folder, but no terminal.
 

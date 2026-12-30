@@ -5,6 +5,7 @@ export const VIEWS: Record<AppId, ComponentType> = {
   files: lazy(() => import("./Files")),
   photos: lazy(() => import("./Photos")),
   movies: lazy(() => import("./Movies")),
+  downloads: lazy(() => import("./Downloads")),
   mail: lazy(() => import("./Mail")),
   notes: lazy(() => import("./Notes")),
   text: lazy(() => import("./TextEditor")),

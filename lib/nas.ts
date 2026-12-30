@@ -40,7 +40,7 @@ let chain = Promise.resolve();
 type Call = { ok: (d: Json) => void; no: (e: Error) => void };
 const calls = new Map<number, Call>();
 /** Contents on their way here. They may start before the answer that announces them. */
-const incoming = new Map<number, { parts: Uint8Array<ArrayBuffer>[]; got: number; want: number; ok: () => void; no: (e: Error) => void; tick?: (n: number) => void }>();
+const incoming = new Map<number, { parts: Uint8Array<ArrayBuffer>[]; got: number; want: number; ok: () => void; no: (e: Error) => void; tick?: (n: number) => void; raw?: (b: Uint8Array<ArrayBuffer>) => void }>();
 const saving = new Map<number, { ok: (n: NasNode) => void; no: (e: Error) => void }>();
 let waiting: (() => void)[] = [];
 /** Runs after every (re)connection, and for every change on the NAS. */
@@ -69,9 +69,9 @@ export async function login(user: string, password: string, code: string): Promi
     return null;
   } catch { return "The server cannot be reached."; }
 }
-/** On a NAS that belongs to someone else there is no terminal. */
-const every = () => true, noTerminal = (app: string) => app !== "terminal";
-export const useCanUse = () => (useNas((s) => s.phase === "demo" || s.owner) ? every : noTerminal);
+/** On a NAS that belongs to someone else there is no terminal; without a NAS nothing can download. */
+const own = () => true, sample = (app: string) => app !== "downloads", noTerminal = (app: string) => app !== "terminal";
+export const useCanUse = () => useNas((s) => (s.phase === "demo" ? sample : s.owner ? own : noTerminal));
 /** Someone who opened an invitation. Without a password: what to put in the authenticator app. */
 export async function join(code: string, password?: string, totp?: string): Promise<{ user?: string; secret?: string; error?: string }> {
   try {
@@ -221,6 +221,7 @@ function onCtrl(m: Msg) {
     }
     case "path": return set({ path: m.d.path as string, relay: m.d.relay as string, rtt: m.d.rtt_ms as number });
     case "fs.changed": return nasEvents.changed(m.d.set as NasNode[], m.d.del as string[], !!m.d.all);
+    case "media.end": { const s = incoming.get(m.d.id as number); if (s) { s.want = m.d.bytes as number; if (s.got === s.want) s.ok(); } return; }
     case "fs.saved": saving.get(m.d.id as number)?.ok(m.d.node as NasNode); return;
     case "fs.failed": { const e = new NasError(m.d.msg as string), i = m.d.id as number; saving.get(i)?.no(e); incoming.get(i)?.no(e); return; }
     case "term.exit": { const t = terminals.get(m.d.id as number); terminals.delete(m.d.id as number); t?.exit(); }
@@ -229,6 +230,7 @@ function onCtrl(m: Msg) {
 function onData(b: ArrayBuffer) {
   const s = incoming.get(new DataView(b).getUint32(0));
   if (!s) return; // cancelled
+  if (s.raw) return s.raw(new Uint8Array(b, 4));
   s.parts.push(new Uint8Array(b, 4));
   s.got += b.byteLength - 4;
   s.tick?.(s.got);
@@ -365,6 +367,38 @@ export async function startWorker() {
   } catch { /* private windows: movies are loaded whole */ }
 }
 export const streamUrl = (path: string, mtime: number, type: string) => (worker ? `/nas/file${path.split("/").map(encodeURIComponent).join("/")}?v=${mtime}&type=${encodeURIComponent(type)}` : undefined);
+
+/* ---------- movies the NAS converts ---------- */
+export type MovieInfo = { duration: number; width: number; height: number; video: string; audio: string; deep: boolean };
+export const movieInfo = async (path: string) => (await call("media.info", { path })) as MovieInfo;
+/** A converted movie from `start` on. It sends only as much as `more` allows. */
+export function playMovie(path: string, start: number, height: number, on: { data: (b: Uint8Array<ArrayBuffer>) => void; end: () => void; fail: (e: NasError) => void }) {
+  const id = nextId++;
+  let dead = false, asked = false, early = 0;
+  const done = (f: () => void) => { incoming.delete(id); if (!dead) { dead = true; f(); } };
+  const no = (e: Error) => done(() => on.fail(e instanceof NasError ? e : new NasError(e.message)));
+  const more = (bytes: number) => { if (dead) return; if (asked) send("media.more", { id, bytes }).catch(() => {}); else early += bytes; };
+  void online().then(() => {
+    if (dead) return;
+    const s = { parts: [], got: 0, want: -1, ok: () => done(on.end), no, raw: (b: Uint8Array<ArrayBuffer>) => { s.got += b.byteLength; on.data(b); if (s.got === s.want) s.ok(); } };
+    incoming.set(id, s);
+    send("media.play", { path, start, height }, id).catch(no);
+    asked = true; more(early);
+  });
+  return { more, stop: () => { if (dead) return; dead = true; if (incoming.delete(id)) send("media.stop", { id }).catch(() => {}); } };
+}
+
+/* ---------- BitTorrent ---------- */
+export type Torrent = { id: string; name: string; state: "paused" | "checking" | "waiting" | "looking" | "loading"; size: number; done: number; down: number; up: number; peers: number; eta: number; error: string };
+export const torrents = async () => (await call("bt.list")).items as Torrent[];
+/** A magnet link, a .torrent file from here, or the path of one on the NAS. Returns its name. */
+export async function addTorrent(from: string | Blob): Promise<string> {
+  if (typeof from === "string") return (await call("bt.add", from.startsWith("/") ? { path: from } : { magnet: from.trim() })).name as string;
+  if (from.size > 10 * 1024 * 1024) throw new NasError("This is not a torrent file.");
+  const path = `/Downloads/yyfs-${crypto.getRandomValues(new Uint32Array(2)).join("")}.torrent`;
+  await writeNas(path, from, Date.now(), 0);
+  try { return (await call("bt.add", { path })).name as string; } finally { await call("fs.remove", { path }).catch(() => {}); }
+}
 
 /* ---------- terminal ---------- */
 type Terminal = { data: (d: Uint8Array) => void; exit: () => void; back: () => void };

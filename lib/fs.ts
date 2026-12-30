@@ -35,7 +35,7 @@ export const ext = (p: string) => (/\.([^./]+)$/.exec(p)?.[1] ?? "").toLowerCase
 const EXT: Record<string, Kind> = {};
 const reg = (k: Kind, list: string) => list.split(" ").forEach((e) => (EXT[e] = k));
 reg("image", "jpg jpeg png gif webp svg avif bmp");
-reg("video", "mp4 webm mov m4v ogv mkv");
+reg("video", "mp4 webm mov m4v ogv mkv avi wmv flv mpg mpeg m2ts 3gp");
 reg("audio", "mp3 wav ogg m4a flac");
 reg("pdf", "pdf");
 reg("word", "docx");

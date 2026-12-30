@@ -16,6 +16,7 @@ typedef struct session {
     int wants_changes;
     struct stream *streams;    /* files.c: on their way to the client */
     struct upload *uploads;
+    struct media *media;       /* media.c: movies being converted */
     struct session *next;
 } session_t;
 
@@ -30,6 +31,15 @@ int  files_request(session_t *s, const char *type, long id, cJSON *d); /* 0: not
 void files_data(session_t *s, const uint8_t *d, size_t n);
 int  files_pump(session_t *s);   /* sends one piece; 0 = nothing to send now */
 void files_drop(session_t *s);
+int  files_space(session_t *s, long id); /* sets s->space; 0: the error is sent */
+
+/* media.c */
+int  media_request(session_t *s, const char *type, long id, cJSON *d);
+int  media_pump(session_t *s);
+void media_drop(session_t *s);
+
+/* bt.c */
+int  bt_request(session_t *s, const char *type, long id, cJSON *d);
 
 /* term.c */
 int  term_request(session_t *s, const char *type, long id, cJSON *d);

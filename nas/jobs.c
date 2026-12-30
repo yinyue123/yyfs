@@ -75,7 +75,7 @@ static void on_wake(struct ev_loop *l, ev_async *w, int revents)
 
 void jobs_init(struct ev_loop *l)
 {
-    static const int threads[Q_COUNT] = { [Q_OPS] = 1, [Q_READ] = 3, [Q_SLOW] = 3 };
+    static const int threads[Q_COUNT] = { [Q_OPS] = 1, [Q_READ] = 3, [Q_SLOW] = 3, [Q_BT] = 1 };
     loop = l;
     finished.tail = &finished.head;
     ev_async_init(&wake, on_wake);
@@ -103,11 +103,9 @@ void job_run(int queue, void (*work)(void *), void (*done)(void *), void *arg)
     pthread_mutex_unlock(&mu);
 }
 
-int job_exec(char *const argv[], int fd, int dirfd, int seconds)
+pid_t job_spawn(char *const argv[], int fd, int dirfd, int out, int err)
 {
     pid_t pid = fork();
-    if (pid < 0)
-        return -1;
     if (pid == 0) { /* only async-signal-safe calls from here */
         sigset_t none;
         sigemptyset(&none);
@@ -118,8 +116,8 @@ int job_exec(char *const argv[], int fd, int dirfd, int seconds)
             _exit(127);
         int null = open("/dev/null", O_RDWR);
         dup2(null, 0);
-        dup2(null, 1);
-        dup2(null, 2);
+        dup2(out >= 0 ? out : null, 1);
+        dup2(err >= 0 ? err : null, 2);
         if (fd == 3)
             fcntl(3, F_SETFD, 0);
         else if (fd >= 0)
@@ -128,7 +126,19 @@ int job_exec(char *const argv[], int fd, int dirfd, int seconds)
         execvp(argv[0], argv);
         _exit(127);
     }
+    if (pid > 0)
+        setpgid(pid, pid); /* whoever is first */
+    return pid;
+}
+
+int job_exec(char *const argv[], int fd, int dirfd, int seconds) { return job_exec_log(argv, fd, dirfd, seconds, -1); }
+
+int job_exec_log(char *const argv[], int fd, int dirfd, int seconds, int err)
+{
+    pid_t pid = job_spawn(argv, fd, dirfd, -1, err);
     int st;
+    if (pid < 0)
+        return -1;
     for (uint64_t end = rd_mono_ms() + (uint64_t)seconds * 1000;;) {
         pid_t r = waitpid(pid, &st, WNOHANG);
         if (r == pid)

@@ -1,12 +1,13 @@
 import type { Kind } from "@/lib/fs";
 
-export type AppId = "files" | "photos" | "movies" | "mail" | "notes" | "text" | "code" | "terminal" | "preview" | "word" | "excel" | "ppt" | "settings" | "store" | "docker" | "web" | "tips" | "monitor" | "news";
+export type AppId = "files" | "photos" | "movies" | "downloads" | "mail" | "notes" | "text" | "code" | "terminal" | "preview" | "word" | "excel" | "ppt" | "settings" | "store" | "docker" | "web" | "tips" | "monitor" | "news";
 export type AppMeta = { name: string; w: number; h: number; single?: boolean; /** Opened by other apps, not listed on its own. */ hidden?: boolean; keywords?: string };
 
 export const APPS: Record<AppId, AppMeta> = {
   files: { name: "Files", w: 920, h: 580, keywords: "finder folders storage upload" },
   photos: { name: "Photos", w: 1000, h: 660, single: true, keywords: "images pictures gallery" },
   movies: { name: "Movies", w: 980, h: 640, single: true, keywords: "video films player" },
+  downloads: { name: "Downloads", w: 760, h: 520, single: true, keywords: "torrent bittorrent bt magnet transmission" },
   mail: { name: "Mail", w: 1060, h: 660, single: true, keywords: "email inbox" },
   notes: { name: "Notes", w: 860, h: 580, single: true },
   text: { name: "Text Editor", w: 680, h: 520, keywords: "txt plain" },

@@ -39,9 +39,14 @@ static void on_state(void *ud, int online, const char *problem)
 
 static void on_term(struct ev_loop *loop, ev_signal *w, int revents)
 {
+    static int ending;
+    if (ending++) {
+        ev_break(loop, EVBREAK_ALL);
+        return;
+    }
     term_end_all();
     session_end_all();
-    ev_break(loop, EVBREAK_ALL);
+    bt_end();
 }
 
 static void usage(void)
@@ -118,6 +123,7 @@ int main(int argc, char **argv)
     }
     N.loop = EV_DEFAULT;
     jobs_init(N.loop);
+    bt_init();
     wsc_conf_t w = { 0 };
     snprintf(w.url, sizeof w.url, "%s", rd_conf_get(N.conf, "hub", "url", ""));
     snprintf(w.device_id, sizeof w.device_id, "%s", rd_conf_get(N.conf, "hub", "device_id", ""));

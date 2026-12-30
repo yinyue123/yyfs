@@ -23,7 +23,7 @@ export const viewport = () => read();
 /* ---------- settings ---------- */
 export const WALLPAPERS = [["tide", "Tide"], ["lagoon", "Lagoon"], ["ridge", "Ridge"], ["aurora", "Aurora"], ["dunes", "Dunes"], ["pines", "Pines"]] as const;
 export const ACCENTS = { blue: "#0a7aff", purple: "#a550d8", pink: "#ee4c93", red: "#e5484d", orange: "#f07c1c", green: "#34a853", graphite: "#7b7f87" };
-export const DOCK_DEFAULT = ["store", "photos", "movies", "mail", "notes", "news", "word", "excel", "ppt", "preview", "text", "code", "terminal", "docker", "monitor", "settings"];
+export const DOCK_DEFAULT = ["store", "photos", "movies", "downloads", "mail", "notes", "news", "word", "excel", "ppt", "preview", "text", "code", "terminal", "docker", "monitor", "settings"];
 export const TRAY_DEFAULT = ["files", "mail", "terminal", "photos"];
 type Settings = {
   theme: "auto" | "light" | "dark"; accent: keyof typeof ACCENTS; wallpaper: string;

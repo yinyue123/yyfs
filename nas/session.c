@@ -57,6 +57,7 @@ static void drop(session_t *s, const char *reason, int tell_hub)
     }
     LOGI("session %s (%s) ended: %s", s->sid, s->user, reason);
     files_drop(s);
+    media_drop(s);
     term_drop(s);
     peer_free(s->peer);
     free(s);
@@ -128,7 +129,7 @@ static void on_open(void *ud, const char *label)
 void session_pump(session_t *s)
 {
     static uint8_t chunk[SPEED_CHUNK];
-    while (peer_buffered(s->peer) < PEER_BULK_LIMIT && files_pump(s))
+    while (peer_buffered(s->peer) < PEER_BULK_LIMIT && (media_pump(s) || files_pump(s))) /* movies first */
         ;
     while (s->speed_left > 0 && peer_buffered(s->peer) < PEER_BULK_LIMIT) {
         size_t n = (size_t)RD_MIN(s->speed_left, (double)sizeof chunk);
@@ -172,7 +173,7 @@ static void on_message(void *ud, const char *label, int binary, const uint8_t *d
         s->speed_left = b > 0 ? RD_MIN(b, SPEED_MAX) : 0;
         session_ctrl(s, msg_ack(id, NULL));
         session_pump(s);
-    } else if (!files_request(s, t, id, msg_d(m)) && !term_request(s, t, id, msg_d(m))) {
+    } else if (!files_request(s, t, id, msg_d(m)) && !media_request(s, t, id, msg_d(m)) && !bt_request(s, t, id, msg_d(m)) && !term_request(s, t, id, msg_d(m))) {
         session_ctrl(s, msg_error(id, "unsupported", t));
     }
     cJSON_Delete(m);
