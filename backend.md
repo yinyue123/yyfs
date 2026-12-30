@@ -67,6 +67,11 @@
 - BT: `yyfsd` controls Transmission as a separate process, since the good BT libraries are C++. Add a magnet link or file from any client.
 - Terminal: a real shell as a normal user, not root. It keeps running if the connection drops.
 
+## People
+- The owner paired the NAS. They invite others in Settings > Users: a link that works once, for 7 days. The person opens it, chooses a password and adds the key to an authenticator app.
+- Everyone has their own Documents, Photos and so on in `<root>/<user>/`, and all see one Family folder, `<root>/.family/`. The hub decides who may connect; the NAS keeps the folders apart.
+- Only the owner gets the terminal, since a shell runs as the user of `yyfsd` and can read everyone's files. This separation is made by `yyfsd`, not by encryption or Linux users.
+
 ## Clients
 - Web: the current Next.js app, with `lib/fs.ts` and `lib/shell.ts` connected to WebRTC. Mac and iPhone: Swift. Android: Kotlin. Windows: C++ with WinUI. Linux: C with GTK.
 
@@ -87,9 +92,9 @@ File counts are estimates, headers included. Third-party libraries are not count
 ## Order; each step ends with something you can use
 1. Hub, NAS and WebRTC changes, with two-factor login. Test LAN, hole punching, TURN over UDP, TCP and TLS, and switching. Also test with UDP blocked by a firewall rule.
 2. Web client: files, terminal, photos. Then movies and BT.
-3. Block sync and cache in `libyyfs`, tested on Linux with a small test mount. Then the Mac app with the disk mount, and backup to another client, including a restore test with a live database. Test by cutting the network mid-write, editing on two machines, opening a file over 1 GB, and checking that unsynced files are never removed.
-4. The iPhone app: photo backup and movies. It shares its Swift code with the Mac app.
-5. After some weeks of real use: the remaining clients (Windows, Linux and Android).
+3. Block sync and cache in `libyyfs`, and with it the Linux client (FUSE mount and settings window), since it can be built and tested completely on the development machine. Then the Mac app with the disk mount, and backup to another client, including a restore test with a live database. Test by cutting the network mid-write, editing on two machines, opening a file over 1 GB, and checking that unsynced files are never removed.
+4. The phones: iPhone (shares its Swift code with the Mac app) and Android, with photo backup and movies.
+5. The Windows client. All six platforms are part of the plan; until its app is ready, each uses the web client.
 
 ## Not included
 - Mail, App Store and Docker control, and formatting drives or RAID. `yyfsd` uses a folder you choose.

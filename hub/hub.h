@@ -102,6 +102,7 @@ int         auth_name_ok(const char *name);           /* letters, digits, . - _,
 const char *auth_cookie_session(const http_req_t *r, char *name_out, size_t name_cap);
 int         auth_basic_device(const http_req_t *r, conn_t *c, char *name_out, size_t name_cap); /* 1 ok, 0 bad, -1 none, -2 locked */
 void        auth_login_request(conn_t *c, const http_req_t *r);
+void        auth_log_in(conn_t *c, const char *name); /* a new session, as the answer */
 void        auth_logout(conn_t *c, const char *id);
 int         auth_session_live(const char *id);
 void        auth_sweep(void);
@@ -119,9 +120,10 @@ int  totp_check(const char *user, const char *secret, const char *code); /* 1 ok
 void      hub_init_devices(void);
 device_t *hub_device(const char *id);
 device_t *hub_add_device(const char *id, const char *name, const char *owner);
-void      hub_device_changed(device_t *d); /* tells its owner's clients */
+void      hub_device_changed(device_t *d); /* tells the clients of its people */
 void      hub_remove_device(device_t *d);
-cJSON    *hub_device_json(const device_t *d);
+cJSON    *hub_device_json(const device_t *d, const char *user); /* as this user may see it */
+void      hub_end_user(device_t *d, const char *user); /* no longer allowed: ends their sessions */
 void      hub_client_open(conn_t *c);
 void      hub_nas_open(conn_t *c);
 void      hub_on_message(conn_t *c, cJSON *m);
@@ -130,6 +132,13 @@ void      hub_drop_login(const char *login); /* closes its connections */
 int       hub_turn_user_live(const char *turn_user);
 void      hub_tick_sessions(void); /* ends those nobody came back to */
 void      hub_turn_api(conn_t *c, const http_req_t *r, const char *user); /* /api/v1/turn: the user's own servers */
+
+/* family.c: other people on a NAS */
+int  family_member(const char *device, const char *user);
+int  family_api(conn_t *c, const http_req_t *r, const char *user); /* 0: not one of its requests */
+void family_join(conn_t *c, const http_req_t *r);
+void family_json(const char *device, cJSON *out);
+void family_forget(const char *device);
 
 /* tls.c: HTTPS on the [tls] listener (mbedTLS) */
 enum { TLS_AGAIN = -2 };

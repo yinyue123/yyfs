@@ -3,7 +3,7 @@ import { Search, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { APPS, APP_IDS, type AppId } from "@/apps/meta";
 import { pinItem } from "@/lib/dock";
-import { isRemote, useNas } from "@/lib/nas";
+import { isRemote, useCanUse, useNas } from "@/lib/nas";
 import { showMenu, useSettings, useWM, type MenuItem } from "@/lib/store";
 import { AppIcon } from "./icons";
 import { SoftwareIcons } from "./software";
@@ -52,7 +52,7 @@ export function MenuBar() {
 
 export function Launchpad() {
   const wm = useWM(), [q, setQ] = useState("");
-  const apps = APP_IDS.filter((a) => (APPS[a].name + " " + (APPS[a].keywords ?? "")).toLowerCase().includes(q.toLowerCase()));
+  const can = useCanUse(), apps = APP_IDS.filter((a) => can(a) && (APPS[a].name + " " + (APPS[a].keywords ?? "")).toLowerCase().includes(q.toLowerCase()));
   const close = () => useWM.setState({ launchpad: false });
   return (
     <div className="launchpad" role="dialog" aria-label="Apps" onClick={close} onKeyDown={(e) => { if (e.key === "Escape") close(); if (e.key === "Enter" && apps[0] && (e.target as HTMLElement).tagName === "INPUT") wm.open(apps[0]); }}>

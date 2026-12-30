@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { APPS, type AppId } from "@/apps/meta";
 import { pinItem, usePinned } from "@/lib/dock";
 import { fmtSize } from "@/lib/fs";
+import { useCanUse } from "@/lib/nas";
 import { showMenu, usePool, useSettings, useViewport, useWM } from "@/lib/store";
 import { useNow, useOnline, useTime } from "./desktop";
 import { AppIcon } from "./icons";
@@ -35,14 +36,14 @@ function HomeIcon({ id, label = true }: { id: AppId; label?: boolean }) {
   return <button type="button" className="home-icon" aria-label={APPS[id].name} onClick={() => open(id)} {...press}><AppIcon id={id} />{label && <span>{APPS[id].name}</span>}</button>;
 }
 export function HomeScreen() {
-  const tray = usePinned("tray"), POOL = usePool(), now = useNow(), timeZone = useSettings((s) => s.tz) || undefined, open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
+  const can = useCanUse(), tray = usePinned("tray"), POOL = usePool(), now = useNow(), timeZone = useSettings((s) => s.tz) || undefined, open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
   return (
     <div className={cx("home", away && "away")} inert={away}>
       <div className="home-scroll"><div className="widgets">
         <button type="button" className="widget cal" onClick={() => open("notes")} aria-label="Date, opens Notes"><em>{now.toLocaleDateString(undefined, { weekday: "long", timeZone })}</em><b>{now.toLocaleDateString("en", { day: "numeric", timeZone })}</b><span>{now.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone })}</span></button>
         <button type="button" className="widget sto" onClick={() => open("settings", { section: "storage" })}><em><HardDrive size={15} />Storage</em><b>{fmtSize(POOL.total - POOL.used)}</b><span>free of {fmtSize(POOL.total)}</span><i className="meter"><i style={{ width: used * 100 + "%" }} /></i></button>
       </div>
-      <div className="home-grid">{GRID.filter((id) => !tray.includes(id)).map((id) => <HomeIcon key={id} id={id} />)}<SoftwareIcons className="home-icon" hide={tray} /></div></div>
+      <div className="home-grid">{GRID.filter((id) => can(id) && !tray.includes(id)).map((id) => <HomeIcon key={id} id={id} />)}<SoftwareIcons className="home-icon" hide={tray} /></div></div>
       <button type="button" className="home-search" onClick={() => useWM.setState({ spotlight: true })}><Search size={14} />Search</button>
       <div className="tray">{tray.map((id) => (id.startsWith("app:") ? <TraySoftware key={id} id={id} /> : <HomeIcon key={id} id={id as AppId} label={false} />))}</div>
     </div>

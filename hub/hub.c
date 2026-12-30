@@ -68,12 +68,17 @@ void hub_init_devices(void) { rd_conf_each(S.conf, "devices", add_device, NULL);
 
 static int online(const device_t *d) { return d->conn && d->hello; }
 
-cJSON *hub_device_json(const device_t *d)
+static int allowed(const device_t *d, const char *user) { return !strcmp(d->owner, user) || family_member(d->id, user); }
+
+cJSON *hub_device_json(const device_t *d, const char *user)
 {
     cJSON *j = cJSON_CreateObject();
     cJSON_AddStringToObject(j, "id", d->id);
     cJSON_AddStringToObject(j, "name", d->name);
     cJSON_AddBoolToObject(j, "online", online(d));
+    cJSON_AddBoolToObject(j, "owner", !strcmp(d->owner, user));
+    if (!strcmp(d->owner, user))
+        family_json(d->id, j);
     if (online(d)) {
         cJSON_AddStringToObject(j, "version", msg_str(d->hello, "version", ""));
         cJSON_AddStringToObject(j, "fingerprint", msg_str(d->hello, "fingerprint", ""));
@@ -85,9 +90,9 @@ void hub_device_changed(device_t *d)
 {
     for (conn_t *c = S.conns, *n; c; c = n) {
         n = c->next;
-        if (c->role == ROLE_CLIENT && !strcmp(c->user, d->owner)) {
+        if (c->role == ROLE_CLIENT && allowed(d, c->user)) {
             cJSON *m = msg_new("device", 0, NULL);
-            cJSON_ReplaceItemInObjectCaseSensitive(m, "d", hub_device_json(d));
+            cJSON_ReplaceItemInObjectCaseSensitive(m, "d", hub_device_json(d, c->user));
             ws_send_json(c, m);
         }
     }
@@ -137,6 +142,20 @@ void hub_tick_sessions(void)
         n = s->next;
         if (s->away_since && ev_now(S.loop) - s->away_since > KEEP_S)
             end_session(s, s->client ? "the NAS went offline" : "the client left", 1, 1);
+    }
+}
+
+void hub_end_user(device_t *d, const char *user)
+{
+    for (sess_t *s = sessions, *n; s; s = n) {
+        n = s->next;
+        if (s->dev == d && !strcmp(s->user, user))
+            end_session(s, "you no longer have access to this NAS", 1, 1);
+    }
+    for (conn_t *c = S.conns, *n; c; c = n) {
+        n = c->next;
+        if (c->role == ROLE_CLIENT && !strcmp(c->user, user))
+            hub_client_open(c); /* the list without it */
     }
 }
 
@@ -257,6 +276,7 @@ static void send_servers(sess_t *s, const char *nas_type)
     cJSON_AddItemToObject(md, "ice_servers", use);
     cJSON_AddBoolToObject(md, "relay_only", relay_only);
     cJSON_AddStringToObject(md, "user", s->user);
+    cJSON_AddBoolToObject(md, "owner", !strcmp(s->dev->owner, s->user));
     if (s->dev->conn)
         ws_send_json(s->dev->conn, m);
     else
@@ -361,7 +381,7 @@ static void session_request(conn_t *c, cJSON *m)
 {
     long id = msg_id(m);
     device_t *d = hub_device(msg_str(msg_d(m), "device", ""));
-    if (!d || strcmp(d->owner, c->user)) {
+    if (!d || !allowed(d, c->user)) {
         ws_send_json(c, msg_error(id, "not_found", "unknown NAS"));
         return;
     }
@@ -472,8 +492,8 @@ void hub_client_open(conn_t *c)
 {
     cJSON *m = msg_new("devices", 0, NULL), *a = cJSON_AddArrayToObject(msg_d(m), "devices");
     for (int i = 0; i < S.ndevices; i++)
-        if (!strcmp(S.devices[i]->owner, c->user))
-            cJSON_AddItemToArray(a, hub_device_json(S.devices[i]));
+        if (allowed(S.devices[i], c->user))
+            cJSON_AddItemToArray(a, hub_device_json(S.devices[i], c->user));
     ws_send_json(c, m);
 }
 

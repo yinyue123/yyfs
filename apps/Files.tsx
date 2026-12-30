@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, ArrowRight, Clock, Clapperboard, Download, Ellipsis, FileText, FolderCode, FolderPlus, HardDrive, Image as Img, LayoutGrid, List, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowRight, Clock, Clapperboard, Download, Ellipsis, FileText, FolderCode, FolderPlus, HardDrive, Image as Img, LayoutGrid, List, Trash2, Upload, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { baseName, chooseUpload, dirName, download, duplicate, emptyTrash, ext, fmtDate, fmtSize, importFiles, join, kindOf, KIND_LABEL, listDir, mkdir, move, PROTECTED, removeForever, restore, trash, TRASH, uniquePath, useFileUrl, useNear, useFs, visible, type FNode } from "@/lib/fs";
 import { openPath } from "@/lib/open";
@@ -7,7 +7,7 @@ import { showMenu, toast, usePool, useWin, useWM, type MenuItem } from "@/lib/st
 import { FileIcon } from "@/components/icons";
 import { AppShell, Btn, cx, Empty, Row, SearchField, Segmented, Sheet, TB, useLongPress } from "@/components/ui";
 
-const PLACES = [["/", "All Files", HardDrive], ["recents", "Recents", Clock], ["/Documents", "Documents", FileText], ["/Photos", "Photos", Img], ["/Movies", "Movies", Clapperboard], ["/Downloads", "Downloads", Download], ["/Projects", "Projects", FolderCode], [TRASH, "Trash", Trash2]] as const;
+const PLACES = [["/", "All Files", HardDrive], ["recents", "Recents", Clock], ["/Documents", "Documents", FileText], ["/Photos", "Photos", Img], ["/Movies", "Movies", Clapperboard], ["/Family", "Family", Users], ["/Downloads", "Downloads", Download], ["/Projects", "Projects", FolderCode], [TRASH, "Trash", Trash2]] as const;
 const labelOf = (p: string) => PLACES.find((x) => x[0] === p)?.[1] ?? baseName(p);
 const say = (err: string | null) => { if (err) toast(err); };
 
@@ -77,7 +77,7 @@ export default function Files() {
 
   return (
     <AppShell sideTitle={up ? labelOf(up) : "Files"} title={q ? "Search results" : labelOf(cwd)} detail={detail} onBack={() => (up ? go(up) : setDetail(false))}
-      sidebar={<>{PLACES.map(([p, l, I]) => <Row key={p} icon={<I size={17} />} active={!compact && cwd === p} onClick={() => go(p)}>{l}</Row>)}
+      sidebar={<>{PLACES.filter(([p]) => p !== "/Family" || nodes[p]).map(([p, l, I]) => <Row key={p} icon={<I size={17} />} active={!compact && cwd === p} onClick={() => go(p)}>{l}</Row>)}
         <button type="button" className="side-sto" onClick={() => useWM.getState().open("settings", { section: "storage" })}><i className="meter"><i style={{ width: (POOL.used / (POOL.total || 1)) * 100 + "%" }} /></i><small>{fmtSize(POOL.total - POOL.used)} available</small></button></>}
       tools={<>
         {!compact && <><TB label="Back" disabled={hist.i === 0} onClick={() => step(-1)}><ArrowLeft size={18} /></TB><TB label="Forward" disabled={hist.i >= hist.list.length - 1} onClick={() => step(1)}><ArrowRight size={18} /></TB>

@@ -18,7 +18,7 @@
 #define MAX_DEPTH 64
 
 static space_t *spaces;
-static const char *const FOLDERS[] = { "Documents", "Photos", "Movies", "Downloads", "Projects", ".Trash" };
+static const char *const FOLDERS[] = { "Documents", "Photos", "Movies", "Downloads", "Projects", "Family", ".Trash" };
 
 static int utf8_ok(const char *s)
 {
@@ -61,8 +61,12 @@ static int open_rel(int fd, const char *rel, int flags, mode_t mode)
     return (int)syscall(SYS_openat2, fd, rel, &how, sizeof how);
 }
 
+static int in_family(const char *p) { return !strncmp(p, "/Family", 7) && (!p[7] || p[7] == '/'); }
+
 int space_open(space_t *s, const char *path, int flags, mode_t mode)
 {
+    if (in_family(path)) /* the "Family" in this person's own folder is only its place in the list */
+        return open_rel(s->shared, path[7] && path[8] ? path + 8 : ".", flags, mode);
     return open_rel(s->fd, path[1] ? path + 1 : ".", flags, mode);
 }
 
@@ -79,15 +83,16 @@ int space_meta(space_t *s, const char *path, const char *sub)
 {
     const char *e = strchr(path + 1, '/');
     char d[600] = "";
-    if (e)
+    int at = e && in_family(path) ? s->shared : s->fd;
+    if (e && at == s->fd)
         snprintf(d, sizeof d, "%.*s/", (int)(e - path - 1), path + 1);
     size_t n = strlen(d);
     snprintf(d + n, sizeof d - n, ".yyfs");
-    mkdirat(s->fd, d, 0700);
+    mkdirat(at, d, 0700);
     n = strlen(d);
     snprintf(d + n, sizeof d - n, "/%s", sub);
-    mkdirat(s->fd, d, 0700);
-    return open_rel(s->fd, d, O_RDONLY | O_DIRECTORY, 0);
+    mkdirat(at, d, 0700);
+    return open_rel(at, d, O_RDONLY | O_DIRECTORY, 0);
 }
 
 static cJSON *node_json(space_t *s, const char *path, const struct stat *st)
@@ -189,7 +194,8 @@ static void scan(space_t *s, int fd, const char *dir, cJSON *out, int depth)
             continue;
         cJSON_AddItemToArray(out, node_json(s, path, &st));
         if (S_ISDIR(st.st_mode) && depth < MAX_DEPTH) {
-            int c = openat(fd, e->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            int c = !strcmp(path, "/Family") ? space_open(s, path, O_RDONLY | O_DIRECTORY, 0)
+                                              : openat(fd, e->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             if (c >= 0)
                 scan(s, c, path, out, depth + 1);
         }
@@ -337,7 +343,19 @@ space_t *space_get(struct ev_loop *loop, const char *base, const char *user, cha
             close(nfd);
         return NULL;
     }
+    char family[512];
+    snprintf(family, sizeof family, "%s/.family", base);
+    if (mkdir(family, 0700) < 0 && errno != EEXIST)
+        LOGW("cannot create %s: %s", family, strerror(errno));
+    int shared = open(family, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (shared < 0) {
+        snprintf(err, cap, "the NAS cannot open %s: %s", family, strerror(errno));
+        close(fd);
+        close(nfd);
+        return NULL;
+    }
     space_t *s = calloc(1, sizeof *s);
+    s->shared = shared;
     snprintf(s->user, sizeof s->user, "%s", user);
     snprintf(s->root, sizeof s->root, "%s", root);
     s->fd = fd;

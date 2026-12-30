@@ -18,11 +18,13 @@ type State = {
   path: string; relay: string; rtt: number;
   /** TURN servers to choose from, and the one chosen ("" = automatic). */
   choices: string[]; turn: string; relayOnly: boolean;
+  /** Only the owner gets the terminal and can invite others. */
+  owner: boolean; device: string; members: string[]; invited: string[];
   total: number; free: number; transfers: Transfer[];
 };
 const CHOICE = "yyfs-connection";
 const stored = (): { turn: string; relayOnly: boolean } => { try { return { turn: "", relayOnly: false, ...JSON.parse(localStorage.getItem(CHOICE) ?? "{}") }; } catch { return { turn: "", relayOnly: false }; } };
-export const useNas = create<State>(() => ({ phase: "probing", user: "", nas: "", version: "", path: "", relay: "", rtt: 0, choices: [], turn: "", relayOnly: false, total: 0, free: 0, transfers: [] }));
+export const useNas = create<State>(() => ({ phase: "probing", user: "", nas: "", version: "", path: "", relay: "", rtt: 0, choices: [], turn: "", relayOnly: false, owner: false, device: "", members: [], invited: [], total: 0, free: 0, transfers: [] }));
 const set = useNas.setState, get = useNas.getState;
 export const isRemote = () => !["probing", "demo"].includes(get().phase);
 
@@ -67,6 +69,30 @@ export async function login(user: string, password: string, code: string): Promi
     return null;
   } catch { return "The server cannot be reached."; }
 }
+/** On a NAS that belongs to someone else there is no terminal. */
+const every = () => true, noTerminal = (app: string) => app !== "terminal";
+export const useCanUse = () => (useNas((s) => s.phase === "demo" || s.owner) ? every : noTerminal);
+/** Someone who opened an invitation. Without a password: what to put in the authenticator app. */
+export async function join(code: string, password?: string, totp?: string): Promise<{ user?: string; secret?: string; error?: string }> {
+  try {
+    const r = await fetch("/api/v1/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password, totp }) });
+    const j = (await r.json().catch(() => null)) as { user?: string; secret?: string; msg?: string } | null;
+    if (!r.ok || !j) return { error: j?.msg ?? "The server could not check this invitation." };
+    if (password) { set({ phase: "connecting", user: j.user }); openHub(); }
+    return j;
+  } catch { return { error: "The server cannot be reached." }; }
+}
+/** Returns the link to send, "" if the person had an account already, or an error. */
+export async function invite(user: string): Promise<{ link?: string; error?: string }> {
+  const r = await fetch(`/api/v1/nas/${encodeURIComponent(get().device)}/members`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user }) }).catch(() => null);
+  const j = (await r?.json().catch(() => null)) as { code?: string; msg?: string } | null;
+  if (!r?.ok || !j) return { error: j?.msg ?? "The server cannot be reached." };
+  return { link: j.code ? `${location.origin}/#join=${j.code}` : "" };
+}
+export async function removeMember(user: string): Promise<boolean> {
+  const r = await fetch(`/api/v1/nas/${encodeURIComponent(get().device)}/members/${encodeURIComponent(user)}`, { method: "DELETE" }).catch(() => null);
+  return !!r?.ok;
+}
 export async function logout() {
   await fetch("/api/v1/logout", { method: "POST" }).catch(() => {});
   location.reload();
@@ -88,11 +114,11 @@ function openHub() {
   };
 }
 
-type Device = { id: string; name: string; online: boolean; version?: string };
+type Device = { id: string; name: string; online: boolean; owner: boolean; members?: string[]; invited?: string[]; version?: string };
 function onDevice(d: Device) {
   if (device && d.id !== device) return;
   device = d.id; up = d.online;
-  set({ nas: d.name, ...(d.version ? { version: d.version } : {}) });
+  set({ nas: d.name, device: d.id, owner: d.owner, members: d.members ?? [], invited: d.invited ?? [], ...(d.version ? { version: d.version } : {}) });
   if (pc) return;
   if (!d.online) return set({ phase: "offline" });
   start();
@@ -125,8 +151,8 @@ const config = (d: Json): RTCConfiguration => ({ iceServers: d.ice_servers as RT
 async function onHub(m: Msg) {
   switch (m.t) {
     case "devices": {
-      const list = m.d.devices as Device[], d = list.find((x) => x.id === device) ?? list.find((x) => x.online) ?? list[0];
-      if (d) onDevice(d); else if (!pc) { device = ""; set({ phase: "pair" }); }
+      const list = m.d.devices as Device[], d = list.find((x) => x.id === device) ?? list.find((x) => x.owner && x.online) ?? list.find((x) => x.online) ?? list[0];
+      if (d) onDevice(d); else { clearTimeout(again); drop(); device = ""; set({ phase: "pair" }); }
       return;
     }
     case "device": return onDevice(m.d as Device);

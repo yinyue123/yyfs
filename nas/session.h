@@ -9,6 +9,7 @@
 typedef struct session {
     unsigned serial;           /* jobs keep this and not the pointer: the client may be gone when they end */
     char sid[32], user[64];
+    int owner;                 /* of the NAS: may use the terminal */
     peer_t *peer;
     double speed_left;
     space_t *space;            /* set by the first file request */

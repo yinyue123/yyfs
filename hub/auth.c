@@ -247,6 +247,19 @@ int auth_basic_device(const http_req_t *r, conn_t *c, char *name_out, size_t nam
     return 0;
 }
 
+void auth_log_in(conn_t *c, const char *name)
+{
+    char cookie[256];
+    fail_t *f = fail_entry(c->ip, 0);
+    if (f)
+        f->count = 0;
+    cookie_header(c, new_session(name), cookie, sizeof cookie);
+    cJSON *b = cJSON_CreateObject();
+    cJSON_AddStringToObject(b, "user", name);
+    http_json(c, 200, b, cookie);
+    LOGI("%s logged in from %s", name, c->ip);
+}
+
 /* POST /login {"user", "password", "code"} */
 void auth_login_request(conn_t *c, const http_req_t *r)
 {
@@ -265,15 +278,7 @@ void auth_login_request(conn_t *c, const http_req_t *r)
             /* one answer for all three, so a guesser does not learn which was right */
             http_error(c, 401, "unauthorized", "wrong user name, password or code");
         } else {
-            char cookie[256];
-            fail_t *f = fail_entry(c->ip, 0);
-            if (f)
-                f->count = 0;
-            cookie_header(c, new_session(name), cookie, sizeof cookie);
-            cJSON *b = cJSON_CreateObject();
-            cJSON_AddStringToObject(b, "user", name);
-            http_json(c, 200, b, cookie);
-            LOGI("%s logged in from %s", name, c->ip);
+            auth_log_in(c, name);
         }
     }
     cJSON_Delete(j);

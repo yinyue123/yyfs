@@ -1,5 +1,6 @@
 import { APP_IDS, APPS, type AppId } from "@/apps/meta";
 import { useEngine, type Software } from "./engine";
+import { useCanUse } from "./nas";
 import { DOCK_DEFAULT, TRAY_DEFAULT, useSettings, viewport, type MenuItem, type Win } from "./store";
 
 /** Dock entries are built-in app ids, or "app:" and the id of installed software. */
@@ -14,8 +15,8 @@ type Place = "dock" | "tray";
 /** The desktop Dock and the phone's bottom row are chosen separately. */
 export const place = (): Place => (viewport().mobile ? "tray" : "dock");
 export function usePinned(p: Place) {
-  const ids = useSettings((s) => s[p]), software = useEngine((s) => s.software);
-  return ids.filter((id) => exists(id, software) && !(p === "dock" && FIXED.includes(id)));
+  const ids = useSettings((s) => s[p]), software = useEngine((s) => s.software), can = useCanUse();
+  return ids.filter((id) => can(id) && exists(id, software) && !(p === "dock" && FIXED.includes(id)));
 }
 export const setPinned = (p: Place, ids: string[]) => useSettings.getState().set({ [p]: ids });
 export const resetPinned = (p: Place) => setPinned(p, p === "dock" ? DOCK_DEFAULT : TRAY_DEFAULT);

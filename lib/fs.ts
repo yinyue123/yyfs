@@ -25,7 +25,7 @@ export type FNode = {
 export type Kind = "folder" | "image" | "video" | "audio" | "pdf" | "word" | "excel" | "ppt" | "code" | "text" | "other";
 
 export const TRASH = "/.Trash";
-export const PROTECTED = ["/Documents", "/Photos", "/Movies", "/Downloads", "/Projects", TRASH];
+export const PROTECTED = ["/Documents", "/Photos", "/Movies", "/Downloads", "/Projects", "/Family", TRASH];
 
 export const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1) || "yyfs";
 export const dirName = (p: string) => p.slice(0, p.lastIndexOf("/")) || "/";

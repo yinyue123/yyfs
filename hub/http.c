@@ -439,6 +439,10 @@ static void handle_request(conn_t *c, const http_req_t *r)
         enroll_public(c, r);
         return;
     }
+    if (req_is(r, "POST", "/api/v1/join")) { /* someone who was invited */
+        family_join(c, r);
+        return;
+    }
     if (req_is(r, "POST", "/api/v1/login")) {
         auth_login_request(c, r);
         return;
@@ -461,7 +465,7 @@ static void handle_request(conn_t *c, const http_req_t *r)
         auth_logout(c, sess);
     } else if (req_is(r, "GET", "/api/v1/turn") || req_is(r, "PUT", "/api/v1/turn")) {
         hub_turn_api(c, r, name);
-    } else if (!enroll_api(c, r, name)) {
+    } else if (!family_api(c, r, name) && !enroll_api(c, r, name)) {
         http_error(c, 404, "not_found", "no such endpoint");
     }
 }

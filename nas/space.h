@@ -1,5 +1,6 @@
 /* One person's folder on the NAS. Paths look like "/Photos/a.jpg", start at that folder, and
- * cannot lead out of it: no "..", no symbolic links. Folders named .yyfs are yyfs's own. */
+ * cannot lead out of it: no "..", no symbolic links. Folders named .yyfs are yyfs's own.
+ * /Family is one folder for everybody, kept in <root>/.family. */
 #ifndef YY_SPACE_H
 #define YY_SPACE_H
 
@@ -12,6 +13,7 @@
 typedef struct space {
     char user[64], root[512];
     int fd;                /* the folder */
+    int shared;            /* what everyone sees as /Family */
     int nfd;               /* inotify */
     ev_io nio;
     ev_timer flush;

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { APPS, APP_IDS, type AppId } from "@/apps/meta";
 import { baseName, dirName, ext, fmtDate, fmtSize, kindOf, useFs, visible } from "@/lib/fs";
 import { openPath } from "@/lib/open";
+import { useCanUse } from "@/lib/nas";
 import { ACCENTS, useDark, usePool, useSettings, useViewport, useWM, WALLPAPERS } from "@/lib/store";
 import { AppIcon, FileIcon } from "./icons";
 import { SoftIcon } from "./software";
@@ -37,15 +38,15 @@ export function ContextMenu() {
 export function Spotlight() {
   const nodes = useFs((s) => s.nodes), open = useWM((s) => s.open), [q, setQ] = useState(""), [sel, setSel] = useState(0);
   const close = () => useWM.setState({ spotlight: false });
-  const software = useEngine((s) => s.software);
+  const software = useEngine((s) => s.software), can = useCanUse();
   const res = useMemo(() => {
     const t = q.trim().toLowerCase();
-    const apps = APP_IDS.filter((a) => (APPS[a].name + " " + (APPS[a].keywords ?? "")).toLowerCase().includes(t)).map((a) => ({ key: a, app: a as AppId, name: APPS[a].name, sub: "App", go: () => open(a) }));
+    const apps = APP_IDS.filter((a) => can(a) && (APPS[a].name + " " + (APPS[a].keywords ?? "")).toLowerCase().includes(t)).map((a) => ({ key: a, app: a as AppId, name: APPS[a].name, sub: "App", go: () => open(a) }));
     if (!t) return apps.slice(0, 6);
     const mine = software.filter((s) => s.name.toLowerCase().includes(t)).map((s) => ({ key: "sw" + s.id, soft: s, name: s.name, sub: "Installed", go: () => openSoftware(s.id) }));
     const files = Object.values(nodes).filter((n) => visible(n) && baseName(n.path).toLowerCase().includes(t)).slice(0, 12).map((n) => ({ key: n.path, node: n, name: baseName(n.path), sub: dirName(n.path).slice(1) || "Home", go: () => openPath(n.path) }));
     return [...apps.slice(0, 5), ...mine, ...files];
-  }, [q, nodes, open, software]);
+  }, [q, nodes, open, software, can]);
   const go = (i: number) => { close(); res[i]?.go(); };
   return (
     <div className="spot-back" onPointerDown={(e) => e.target === e.currentTarget && close()}>

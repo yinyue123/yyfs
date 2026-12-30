@@ -5,7 +5,7 @@
  *   term.resize {id, cols, rows}   term.close {id}
  *   term.exit {id}                  from the NAS, when the shell ends
  *
- * What is typed and shown travels on "term" as [terminal id, 32 bits][bytes]. */
+ * Only for the owner of the NAS. What is typed and shown travels on "term" as [terminal id, 32 bits][bytes]. */
 #include <errno.h>
 #include <fcntl.h>
 #include <pty.h>
@@ -235,6 +235,10 @@ int term_request(session_t *s, const char *type, long id, cJSON *d)
 {
     if (strncmp(type, "term.", 5))
         return 0;
+    if (!s->owner) { /* the shell can read everyone's files */
+        session_error(s, id, "not_owner", "Only the owner of the NAS can use the terminal.");
+        return 1;
+    }
     term_t *t = find(s, (uint32_t)msg_num(d, "id", 0));
     if (!strcmp(type, "term.open")) {
         open_term(s, id, d);
@@ -267,7 +271,7 @@ int term_request(session_t *s, const char *type, long id, cJSON *d)
 
 void term_data(session_t *s, const uint8_t *d, size_t n)
 {
-    term_t *t = n > 4 ? find(s, rd_get_be32(d)) : NULL;
+    term_t *t = s->owner && n > 4 ? find(s, rd_get_be32(d)) : NULL;
     if (!t || rd_buf_avail(&t->typed) + n > MAX_TYPED)
         return;
     rd_buf_append(&t->typed, d + 4, n - 4);

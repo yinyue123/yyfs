@@ -70,4 +70,6 @@ Set up, starting from the files in `deploy/`:
 2. Open `https://hub.example.com` and sign in. It shows the command to run on the NAS.
 3. On the NAS: put your user name in `yyfsd.service`, make `/etc/yyfs/nas.ini` and `/srv/yyfs` belong to that user, run the command as that user, start `yyfsd`. The page continues by itself.
 
+To let your family in, open Settings > Users, type a name and send the person the link. They get their own folders and the shared Family folder, but no terminal.
+
 A NAS with very many folders needs more watches: `fs.inotify.max_user_watches`. For fast transfers over long distances, set `net.core.rmem_max=4194304` on the NAS.

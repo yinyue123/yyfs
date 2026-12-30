@@ -165,6 +165,7 @@ int enroll_api(conn_t *c, const http_req_t *r, const char *user)
         } else {
             hub_conf_set("device_names", id, NULL);
             hub_conf_set("device_owners", id, NULL);
+            family_forget(id);
             hub_remove_device(d);
             LOGI("%s removed NAS %s", user, id);
             http_json(c, 200, cJSON_CreateObject(), NULL);

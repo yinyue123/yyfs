@@ -194,6 +194,48 @@ async function main() {
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await page.reload();
     await page.waitForSelector(".is-phone", { timeout: 20000 }); await sleep(800); await shot("9-phone");
     check("works in the phone layout", !!(await page.$(".is-phone")));
+
+    // --- someone else in the family
+    await page.setViewport({ width: 1360, height: 850 }); await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });
+    await dock("Settings"); await byText("Users", ".side-row");
+    await page.type('[aria-label="User name to invite"]', "mom"); await page.keyboard.press("Enter");
+    const link = await until("the invitation", () => page.$eval(".join-link code", (e) => e.textContent).catch(() => ""));
+    check("shows who was invited", await see("Invited, has not joined yet")); await shot("10-invite");
+    check("hub.ini does not hold a working link", !fs.readFileSync(f("hub.ini"), "utf8").includes(link.split("=")[1]));
+    const theirs = await browser.createBrowserContext(), mom = await theirs.newPage(); mom.on("pageerror", (e) => errors.push("mom: " + e));
+    const mshot = async (n) => { if (shots) await mom.screenshot({ path: path.join(shots, n + ".png") }); };
+    await mom.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await mom.goto(link); await mom.waitForSelector(".signin code", { timeout: 10000 });
+    const key = (await mom.$eval(".signin code", (e) => e.textContent)).replace(/ /g, ""), fields = await mom.$$(".signin input.field");
+    await fields[0].type("short"); await fields[1].type("short"); await fields[2].type("000000"); await mom.keyboard.press("Enter");
+    check("asks for a longer password", await mom.waitForSelector(".su-err", { timeout: 5000 }).then(() => true, () => false));
+    await fields[0].type(" but now longer"); await fields[1].type(" but now longer");
+    await fields[2].click({ count: 3 }); await fields[2].type(totp(key)); await mshot("11-join");
+    await mom.keyboard.press("Enter");
+    check("joins with the link, on a phone", await mom.waitForSelector(".is-phone .home-grid", { timeout: 20000 }).then(() => true, () => false), hub.log.slice(-800));
+    await sleep(1500); await mshot("12-mom");
+    check("has folders of their own", await soon(() => fs.existsSync(f("files/mom/Photos"))));
+    check("does not see the Terminal", !(await mom.$('[aria-label="Terminal"]')) && !!(await page.$('.dock [aria-label="Terminal"]')));
+    check("the owner sees that they joined", await see("Own folders, and the Family folder"));
+    await dock("Files"); await byText("Family", ".side-row");
+    const asMom = async (script) => { const p = await theirs.newPage(); await p.goto(base + "/icon.svg"); const r = await p.evaluate(`(${raw})(${JSON.stringify(script)})`).catch((e) => ({ error: String(e) })); await p.close(); return r; };
+    fs.writeFileSync(D("Documents/private.txt"), "anna only"); own(disk);
+    const M = await asMom([["put", "/Family/For everyone.txt", "hello"], ["put", "/Documents/private.txt", "mom only"], ["fs.read", { path: "/../anna/Documents/private.txt" }], ["fs.read", { path: "/Family/../anna/Documents/private.txt" }], ["fs.remove", { path: "/Family" }],
+      ["term.open", { cols: 80, rows: 24 }], ["term.list", {}], ["fs.mkdir", { path: "/Family/Trip" }], ["fs.move", { from: "/Family/For everyone.txt", to: "/Family/Trip/For everyone.txt" }], ["put", "/Family/Second.txt", "2"], ["fs.move", { from: "/Family/Second.txt", to: "/Documents/Second.txt" }]]);
+    const no = (i) => M[i]?.t === "error" || M[i]?.t === "fs.failed";
+    check("the Family folder is shared", fs.existsSync(f("files/.family/Trip/For everyone.txt")) && fs.existsSync(f("files/mom/Documents/Second.txt")) && (await see("Trip")), JSON.stringify(M));
+    check("other folders are not", [2, 3, 4].every(no) && text("Documents/private.txt") === "anna only" && fs.readFileSync(f("files/mom/Documents/private.txt"), "utf8") === "mom only", JSON.stringify(M));
+    check("the NAS refuses them a terminal", [5, 6].every(no), JSON.stringify(M));
+    const api = (p, method, url, body) => p.evaluate(async (m, u, b) => (await fetch(u, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) })).status, method, url, body);
+    const id = await page.evaluate(async () => new Promise((r) => { const w = new WebSocket(location.origin.replace("http", "ws") + "/ws/client"); w.onmessage = (e) => { r(JSON.parse(e.data).d.devices[0].id); w.close(); }; }));
+    check("only the owner can invite, remove or unpair", (await api(mom, "POST", `/api/v1/nas/${id}/members`, { user: "eve" })) === 404 && (await api(mom, "DELETE", `/api/v1/nas/${id}/members/anna`)) === 404 && (await api(mom, "DELETE", `/api/v1/nas/${id}`)) === 404);
+    check("an invitation works once", (await api(page, "POST", "/api/v1/join", { code: link.split("=")[1] })) === 404);
+    for (let i = 0; i < 12; i++) await api(page, "POST", `/api/v1/nas/${id}/members`, { user: `a-person-with-a-quite-long-name-${i}` });
+    check("many invitations do not harm hub.ini", (await api(page, "POST", `/api/v1/nas/${id}/members`, { user: "last" })) === 200 && !/cannot|error/i.test(hub.log.slice(-600)), hub.log.slice(-600));
+    await dock("Settings"); await byText("Users", ".side-row"); await byText("Remove"); await byText("Really remove mom?");
+    check("someone removed is out at once", await mom.waitForSelector(".is-phone .home-grid", { hidden: true, timeout: 10000 }).then(() => true, () => false)); await sleep(500); await mshot("13-removed");
+    check("their files stay", fs.existsSync(f("files/mom/Documents/private.txt")));
+    await theirs.close();
     check("no errors in the page", errors.length === 0, errors.join("\n"));
     await page.close();
 

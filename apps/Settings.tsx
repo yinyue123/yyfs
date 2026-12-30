@@ -9,6 +9,7 @@ import { DEVICE, NET, USERS } from "@/lib/mock";
 import { isRemote, useNas } from "@/lib/nas";
 import { ACCENTS, usePool, useSettings, useWin, WALLPAPERS } from "@/lib/store";
 import { ConnectionSettings } from "@/components/Connection";
+import { People } from "@/components/People";
 import { AppIcon } from "@/components/icons";
 import { PinIcon } from "@/components/software";
 import { AppShell, Btn, cx, Row, Segmented, Switch, TB } from "@/components/ui";
@@ -48,7 +49,7 @@ export default function Settings() {
       <Group title="Drives">{POOL.disks.map(([n, z, t]) => <Line key={n} label={n} sub={`${z}, ${t} °C`}><span className="ok">Healthy</span></Line>)}</Group></>,
     network: isRemote() ? <ConnectionSettings /> : <Group title="Ethernet" note={DEMO}><Line label="Address"><code>{NET.ip}</code></Line><Line label="Subnet mask"><code>{NET.mask}</code></Line><Line label="Router"><code>{NET.gateway}</code></Line><Line label="DNS"><code>{NET.dns}</code></Line><Line label="Link speed"><code>{NET.speed}</code></Line></Group>,
     sharing: <Group note="These choices are remembered, but nothing is shared yet.">{[["smb", "SMB", "Windows, macOS and Linux"], ["nfs", "NFS", "Linux and media players"], ["webdav", "WebDAV", "Access over HTTPS"], ["ssh", "SSH and SFTP", "Command line access"], ["dlna", "DLNA", "Smart TVs"]].map(([k, l, sub]) => <Line key={k} label={l} sub={sub}><Switch label={l} on={!!s.services[k]} onChange={(v) => s.set({ services: { ...s.services, [k]: v } })} /></Line>)}</Group>,
-    users: isRemote() ? <Group note="Accounts are made on the server: yyfs-hub adduser NAME"><Line label={s.user} sub="Signed in here" /></Group> : <Group note="Sample accounts. Adding and editing users needs the server.">{USERS.map(([n, r, c], i) => [i ? n : s.fullName || n, r, c]).map(([n, r, c]) => <div className="line" key={n}><span className="avatar" style={{ background: c }}>{n[0]}</span><span className="grow">{n}<small>{r}</small></span></div>)}</Group>,
+    users: isRemote() ? <People /> : <Group note="Sample accounts. Adding and editing users needs the server.">{USERS.map(([n, r, c], i) => [i ? n : s.fullName || n, r, c]).map(([n, r, c]) => <div className="line" key={n}><span className="avatar" style={{ background: c }}>{n[0]}</span><span className="grow">{n}<small>{r}</small></span></div>)}</Group>,
     about: <><div className="about"><AppIcon id="files" size={92} /><h2>{s.serverName}</h2><small>{DEVICE.model}, version {nasVersion || DEVICE.version}</small></div><Group note={DEMO}><Line label="Name"><input className="field name" value={s.serverName} maxLength={24} aria-label="Server name" onChange={(e) => s.set({ serverName: e.target.value.replace(/\s/g, "-") })} onBlur={() => !s.serverName && s.set({ serverName: "yyfs" })} /></Line><Line label="Processor"><code>{DEVICE.cpu}</code></Line><Line label="Memory"><code>{DEVICE.memory}</code></Line><Line label="Storage"><code>{fmtSize(POOL.total)}</code></Line></Group><Group><Line label="Setup assistant" sub="Go through the welcome steps again"><Btn onClick={() => s.set({ setup: "again", setupStep: "" })}>Open</Btn></Line></Group></>,
   };
   return (

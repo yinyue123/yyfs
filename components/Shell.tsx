@@ -41,7 +41,7 @@ export default function Shell() {
     return () => window.removeEventListener("keydown", k, true);
   }, []);
   if (phase === "probing") return null;
-  if (remote && (!ready || phase === "login")) return <SignIn phone={v.mobile} />;
+  if (remote && (!ready || phase === "login" || phase === "pair")) return <SignIn phone={v.mobile} />;
   if (!ready) return null;
 
   const m = v.mobile, inApp = m && wm.view === "app";

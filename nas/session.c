@@ -197,6 +197,7 @@ void session_hub_message(cJSON *m)
         s->serial = ++last_serial;
         snprintf(s->sid, sizeof s->sid, "%s", sid);
         snprintf(s->user, sizeof s->user, "%s", msg_str(d, "user", "?"));
+        s->owner = msg_bool(d, "owner", 0);
         s->next = sessions;
         sessions = s;
         nsessions++;
