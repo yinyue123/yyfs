@@ -8,7 +8,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { CATALOG } from "./catalog";
-import { toast, useWM } from "./store";
+import { toast, useSettings, useWM } from "./store";
 
 export type Tint = [string, string];
 export type Spec = {
@@ -68,6 +68,8 @@ function step(j: Job, line: number) {
     if (j.phase === "stop") return patch(j.id, { phase: "delete", step: 0 });
     useWM.getState().wins.filter((w) => w.args.path === "app:" + s.id).forEach((w) => void useWM.getState().close(w.id));
     set((x) => ({ software: x.software.filter((a) => a.id !== s.id), images: x.software.some((a) => a.id !== s.id && a.image === s.image) ? x.images : x.images.filter((i) => i.ref !== s.image), volumes: j.data ? x.volumes.filter((v) => v.app !== s.id) : x.volumes }));
+    const { dock, tray, set: save } = useSettings.getState(), rest = (l: string[]) => l.filter((x) => x !== "app:" + s.id);
+    save({ dock: rest(dock), tray: rest(tray) });
     patch(j.id, { phase: "done", ended: now });
     return toast(`${s.name} was deleted${j.data || !volumesOf(s).length ? "" : ". Its data was kept"}`);
   }

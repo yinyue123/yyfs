@@ -1,7 +1,9 @@
 "use client";
 import { Aperture, Box, ChartColumn, Cloud, Database, Download, FileText, GitBranch, Headphones, House, Activity, Music, NotebookPen, Pencil, RefreshCw, Rss, Tv, Wrench } from "lucide-react";
 import { useState } from "react";
+import type { AppId } from "@/apps/meta";
 import { activeJob, askRemove, cancel, isActive, openSoftware, percent, power, remove, useEngine, type Job, type Tint } from "@/lib/engine";
+import { pinItem, softOf } from "@/lib/dock";
 import { showMenu, type Win } from "@/lib/store";
 import { AppIcon } from "./icons";
 import { Btn, Switch, useLongPress } from "./ui";
@@ -15,6 +17,16 @@ export function SoftIcon({ of, size = "100%", job }: { of: { icon: string; tint:
 export function WinIcon({ win, size }: { win: Win; size: number }) {
   const s = useEngine((e) => (win.app === "web" ? e.software.find((x) => "app:" + x.id === win.args.path) : undefined));
   return s ? <SoftIcon of={s} size={size} /> : <AppIcon id={win.app} size={size} />;
+}
+/** Icon of a Dock entry, built in or installed. */
+export function PinIcon({ id, size }: { id: string; size?: number }) {
+  const s = useEngine((e) => softOf(id, e.software));
+  return s ? <SoftIcon of={s} size={size} /> : <AppIcon id={id as AppId} size={size} />;
+}
+/** Installed software in the phone's bottom row. */
+export function TraySoftware({ id }: { id: string }) {
+  const s = useEngine((e) => softOf(id, e.software)), jobs = useEngine((e) => e.jobs);
+  return s ? <Icon s={s} job={activeJob(jobs, s.id)} className="home-icon" /> : null;
 }
 export function Ring({ job, size = 30 }: { job: Job; size?: number }) {
   const p = percent(job), r = 13, c = 2 * Math.PI * r;
@@ -31,15 +43,15 @@ export function DockProgress() {
 }
 function Icon({ s, job, size, className }: { s: { id: string; name: string; icon: string; tint: Tint }; job?: Job; size?: number; className?: string }) {
   const sw = useEngine((e) => e.software.find((x) => x.id === s.id));
-  const menu = (e: { clientX: number; clientY: number }) => showMenu(e, job ? [{ label: "Cancel", disabled: job.kind === "remove", onClick: () => cancel(job.id) }] : [{ label: "Open", disabled: !sw?.web, onClick: () => openSoftware(s.id) }, { label: sw?.running ? "Stop" : "Start", onClick: () => power(s.id, !sw?.running) }, "-", { label: `Delete ${s.name}…`, danger: true, onClick: () => askRemove(s.id) }]);
+  const menu = (e: { clientX: number; clientY: number }) => showMenu(e, job ? [{ label: "Cancel", disabled: job.kind === "remove", onClick: () => cancel(job.id) }] : [{ label: "Open", disabled: !sw?.web, onClick: () => openSoftware(s.id) }, { label: sw?.running ? "Stop" : "Start", onClick: () => power(s.id, !sw?.running) }, pinItem("app:" + s.id), "-", { label: `Delete ${s.name}…`, danger: true, onClick: () => askRemove(s.id) }]);
   const press = useLongPress(menu);
   return <button type="button" className={className} aria-label={s.name} onClick={(e) => { if (job) e.stopPropagation(); else openSoftware(s.id); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); menu(e); }} {...press}><SoftIcon of={s} size={size} job={job} /><span className={job || sw?.running ? undefined : "dim"}>{job ? (job.kind === "remove" ? "Deleting…" : `${percent(job)}%`) : s.name}</span></button>;
 }
 /** Installed and installing software, for Launchpad and the phone home screen. */
-export function SoftwareIcons({ query = "", size, className }: { query?: string; size?: number; className?: string }) {
+export function SoftwareIcons({ query = "", size, className, hide = [] }: { query?: string; size?: number; className?: string; /** Entries already shown elsewhere. */ hide?: string[] }) {
   const { software, jobs } = useEngine(), hit = (n: string) => n.toLowerCase().includes(query.toLowerCase());
   const coming = jobs.filter((j) => isActive(j) && j.kind === "install");
-  return <>{software.filter((s) => hit(s.name)).map((s) => <Icon key={s.id} s={s} job={activeJob(jobs, s.id)} size={size} className={className} />)}{coming.filter((j) => hit(j.spec.name)).map((j) => <Icon key={j.spec.id} s={j.spec} job={j} size={size} className={className} />)}</>;
+  return <>{software.filter((s) => hit(s.name) && !hide.includes("app:" + s.id)).map((s) => <Icon key={s.id} s={s} job={activeJob(jobs, s.id)} size={size} className={className} />)}{coming.filter((j) => hit(j.spec.name)).map((j) => <Icon key={j.spec.id} s={j.spec} job={j} size={size} className={className} />)}</>;
 }
 export function RemoveDialog() {
   const s = useEngine((e) => e.software.find((x) => x.id === e.asking)), vols = useEngine((e) => e.volumes).filter((v) => v.app === s?.id), [data, setData] = useState(false);

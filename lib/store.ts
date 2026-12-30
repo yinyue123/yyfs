@@ -22,9 +22,12 @@ export const viewport = () => read();
 /* ---------- settings ---------- */
 export const WALLPAPERS = [["tide", "Tide"], ["lagoon", "Lagoon"], ["ridge", "Ridge"], ["aurora", "Aurora"], ["dunes", "Dunes"], ["pines", "Pines"]] as const;
 export const ACCENTS = { blue: "#0a7aff", purple: "#a550d8", pink: "#ee4c93", red: "#e5484d", orange: "#f07c1c", green: "#34a853", graphite: "#7b7f87" };
+export const DOCK_DEFAULT = ["store", "photos", "movies", "mail", "notes", "news", "word", "excel", "ppt", "preview", "text", "code", "terminal", "docker", "monitor", "settings"];
+export const TRAY_DEFAULT = ["files", "mail", "terminal", "photos"];
 type Settings = {
   theme: "auto" | "light" | "dark"; accent: keyof typeof ACCENTS; wallpaper: string;
-  dockSize: number; magnify: boolean; autoHide: boolean; clock24: boolean;
+  /** Apps kept in the desktop Dock and in the phone's bottom row. */
+  dock: string[]; tray: string[]; dockSize: number; magnify: boolean; autoHide: boolean; clock24: boolean;
   ball: boolean; ballSize: number; ballPos: { left: boolean; y: number };
   serverName: string; services: Record<string, boolean>;
   /** Owner of the server. The password is never kept here. */
@@ -38,7 +41,7 @@ type Settings = {
   set: (p: Partial<Settings>) => void;
 };
 export const useSettings = create<Settings>()(persist((set) => ({
-  theme: "auto", accent: "blue", wallpaper: "tide", dockSize: 54, magnify: true, autoHide: false, clock24: true,
+  theme: "auto", accent: "blue", wallpaper: "tide", dock: DOCK_DEFAULT, tray: TRAY_DEFAULT, dockSize: 54, magnify: true, autoHide: false, clock24: true,
   ball: true, ballSize: 54, ballPos: { left: false, y: 0.62 },
   serverName: "yyfs", services: { smb: true, nfs: false, webdav: true, ssh: false, dlna: false },
   fullName: "", user: "admin", tz: "", raid: "raid5", setup: "new", setupStep: "", saved: [], seen: [],

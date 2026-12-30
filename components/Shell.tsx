@@ -2,7 +2,8 @@
 import { useEffect, type CSSProperties } from "react";
 import { chooseUpload, importFiles, initFs, mkdir, uniquePath, useFs } from "@/lib/fs";
 import { showMenu, toast, useApplyTheme, useSettings, useViewport, useWM } from "@/lib/store";
-import { Dock, Launchpad, MenuBar } from "./desktop";
+import { Launchpad, MenuBar } from "./desktop";
+import { Dock } from "./dock";
 import { ContextMenu, ControlCenter, FilePicker, Spotlight } from "./overlays";
 import { FloatingBall, HomeBar, HomeScreen, StatusBar, Switcher } from "./phone";
 import Setup from "./Setup";

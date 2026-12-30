@@ -2,11 +2,12 @@
 import { BatteryFull, BatteryLow, BatteryMedium, HardDrive, Home, Layers, Search, Trash2, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { APPS, type AppId } from "@/apps/meta";
+import { pinItem, usePinned } from "@/lib/dock";
 import { fmtSize } from "@/lib/fs";
 import { showMenu, usePool, useSettings, useViewport, useWM } from "@/lib/store";
 import { useNow, useOnline, useTime } from "./desktop";
 import { AppIcon } from "./icons";
-import { SoftwareIcons, WinIcon } from "./software";
+import { SoftwareIcons, TraySoftware, WinIcon } from "./software";
 import { cx, useLongPress } from "./ui";
 import { byRecent, CARD, cardX } from "./window";
 
@@ -27,24 +28,23 @@ export function StatusBar({ light }: { light: boolean }) {
   );
 }
 
-const GRID: AppId[] = ["store", "news", "tips", "monitor", "docker", "movies", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
-const TRAY: AppId[] = ["files", "mail", "terminal", "photos"];
+const GRID: AppId[] = ["files", "mail", "photos", "terminal", "store", "news", "tips", "monitor", "docker", "movies", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
 function HomeIcon({ id, label = true }: { id: AppId; label?: boolean }) {
   const open = useWM((s) => s.open), n = useWM((s) => s.wins.filter((w) => w.app === id).length);
-  const press = useLongPress((e) => showMenu(e, [{ label: `Open ${APPS[id].name}`, onClick: () => open(id) }, { label: "New window", disabled: !!APPS[id].single && n > 0, onClick: () => open(id, {}, true) }, ...(n ? [{ label: "Close its windows", danger: true, onClick: () => useWM.getState().quit(id) }] : [])]));
+  const press = useLongPress((e) => showMenu(e, [{ label: `Open ${APPS[id].name}`, onClick: () => open(id) }, { label: "New window", disabled: !!APPS[id].single && n > 0, onClick: () => open(id, {}, true) }, pinItem(id), ...(n ? [{ label: "Close its windows", danger: true, onClick: () => useWM.getState().quit(id) }] : [])]));
   return <button type="button" className="home-icon" aria-label={APPS[id].name} onClick={() => open(id)} {...press}><AppIcon id={id} />{label && <span>{APPS[id].name}</span>}</button>;
 }
 export function HomeScreen() {
-  const POOL = usePool(), now = useNow(), timeZone = useSettings((s) => s.tz) || undefined, open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
+  const tray = usePinned("tray"), POOL = usePool(), now = useNow(), timeZone = useSettings((s) => s.tz) || undefined, open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
   return (
     <div className={cx("home", away && "away")} inert={away}>
-      <div className="widgets">
+      <div className="home-scroll"><div className="widgets">
         <button type="button" className="widget cal" onClick={() => open("notes")} aria-label="Date, opens Notes"><em>{now.toLocaleDateString(undefined, { weekday: "long", timeZone })}</em><b>{now.toLocaleDateString("en", { day: "numeric", timeZone })}</b><span>{now.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone })}</span></button>
         <button type="button" className="widget sto" onClick={() => open("settings", { section: "storage" })}><em><HardDrive size={15} />Storage</em><b>{fmtSize(POOL.total - POOL.used)}</b><span>free of {fmtSize(POOL.total)}</span><i className="meter"><i style={{ width: used * 100 + "%" }} /></i></button>
       </div>
-      <div className="home-grid">{GRID.map((id) => <HomeIcon key={id} id={id} />)}<SoftwareIcons className="home-icon" /></div>
+      <div className="home-grid">{GRID.filter((id) => !tray.includes(id)).map((id) => <HomeIcon key={id} id={id} />)}<SoftwareIcons className="home-icon" hide={tray} /></div></div>
       <button type="button" className="home-search" onClick={() => useWM.setState({ spotlight: true })}><Search size={14} />Search</button>
-      <div className="tray">{TRAY.map((id) => <HomeIcon key={id} id={id} label={false} />)}</div>
+      <div className="tray">{tray.map((id) => (id.startsWith("app:") ? <TraySoftware key={id} id={id} /> : <HomeIcon key={id} id={id as AppId} label={false} />))}</div>
     </div>
   );
 }

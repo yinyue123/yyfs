@@ -8,7 +8,7 @@ const wm = () => useWM.getState(), MOD = typeof navigator !== "undefined" && /Ma
 type Tip = { id: string; title: string; text: string; art: string; act?: [string, (win: string) => void] };
 type Group = { id: string; name: string; icon: typeof BookOpen; color: string; tips: Tip[] };
 const start = (phone: boolean): Tip[] => [
-  { id: "dock", art: phone ? "home" : "dock", title: phone ? "Everything starts on the home screen" : "Your apps live in the Dock", text: phone ? "Tap an icon to open it. The four at the bottom are always there." : "A dot under an icon means the app is open. Right-click an icon to see its windows.", act: phone ? undefined : ["Change the Dock", () => wm().open("settings", { section: "dock" })] },
+  { id: "dock", art: phone ? "home" : "dock", title: phone ? "Everything starts on the home screen" : "Your apps live in the Dock", text: phone ? "Tap an icon to open it. Press and hold one to add it to the row at the bottom, or take it out." : "Drag icons to reorder them, or drag one out to remove it. Right-click an open app to keep it there.", act: ["Change the Dock", () => wm().open("settings", { section: "dock" })] },
   { id: "search", art: "search", title: "Find anything", text: phone ? "Tap Search on the home screen to look through apps and files together." : `Press ${MOD} K anywhere to search apps and files together.`, act: ["Try search", () => useWM.setState({ spotlight: true })] },
   { id: "control", art: "control", title: "Quick settings are one tap away", text: phone ? "Tap the symbols at the top right for dark mode, the wallpaper and more." : "Click the clock at the top right for dark mode, the wallpaper and more.", act: ["Open it", () => useWM.setState({ control: true })] },
 ];

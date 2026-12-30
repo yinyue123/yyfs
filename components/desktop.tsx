@@ -1,11 +1,11 @@
 "use client";
 import { Search, SlidersHorizontal, Wifi, WifiOff } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { APPS, APP_IDS, type AppId } from "@/apps/meta";
-import { emptyTrash, listDir, TRASH, useFs } from "@/lib/fs";
-import { showMenu, useSettings, useViewport, useWM, type MenuItem } from "@/lib/store";
+import { pinItem } from "@/lib/dock";
+import { showMenu, useSettings, useWM, type MenuItem } from "@/lib/store";
 import { AppIcon } from "./icons";
-import { DockProgress, SoftwareIcons } from "./software";
+import { SoftwareIcons } from "./software";
 import { cx } from "./ui";
 
 export function useNow(ms = 1000) {
@@ -48,58 +48,6 @@ export function MenuBar() {
   );
 }
 
-const DOCK: (AppId | "launchpad" | "trash" | "sep")[] = ["files", "launchpad", "store", "photos", "movies", "mail", "notes", "news", "sep", "word", "excel", "ppt", "preview", "sep", "text", "code", "terminal", "docker", "monitor", "settings", "sep", "trash"];
-
-export function Dock() {
-  const wm = useWM(), st = useSettings(), v = useViewport(), nodes = useFs((s) => s.nodes);
-  const full = listDir(nodes, TRASH).length > 0;
-  const size = Math.min(st.dockSize, (v.w - 60) / (DOCK.length + 0.5));
-  const refs = useRef(new Map<string, HTMLElement>());
-  const [near, setNear] = useState(false);
-  const wave = (x: number | null) => refs.current.forEach((el) => {
-    let s = size;
-    if (x !== null && st.magnify) { const r = el.getBoundingClientRect(), d = Math.abs(x - r.left - r.width / 2), R = size * 2.6; if (d < R) s = size * (1 + 0.55 * (0.5 + 0.5 * Math.cos((Math.PI * d) / R))); }
-    el.style.width = el.style.height = s + "px";
-  });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => wave(null), [size]);
-  useEffect(() => {
-    if (!st.autoHide) return;
-    const f = (e: PointerEvent) => setNear((n) => e.clientY > innerHeight - (n ? st.dockSize + 40 : 6));
-    window.addEventListener("pointermove", f); window.addEventListener("pointerdown", f);
-    return () => { window.removeEventListener("pointermove", f); window.removeEventListener("pointerdown", f); };
-  }, [st.autoHide, st.dockSize]);
-  const click = (id: AppId) => {
-    const mine = wm.wins.filter((w) => w.app === id);
-    // Clicking the front app's icon again brings back all of its windows.
-    if (mine.length > 1 && mine.some((w) => w.id === wm.focused)) return useWM.setState({ expose: true });
-    wm.open(id);
-  };
-  const menu = (id: AppId): MenuItem[] => {
-    const mine = wm.wins.filter((w) => w.app === id);
-    return [...mine.map((w): MenuItem => ({ label: w.title || APPS[id].name, checked: w.id === wm.focused, onClick: () => wm.focus(w.id) })), ...(mine.length ? ["-" as const] : []),
-      { label: mine.length ? "New Window" : "Open", disabled: mine.length > 0 && APPS[id].single, onClick: () => wm.open(id, {}, true) }, ...(mine.length ? [{ label: "Quit", onClick: () => wm.quit(id) }] : [])];
-  };
-  return (
-    <div className={cx("dock-wrap", st.autoHide && !near && "away")}>
-      <div className="dock" style={{ height: size + 18 }} onPointerMove={(e) => e.pointerType === "mouse" && wave(e.clientX)} onPointerLeave={() => wave(null)}>
-        {DOCK.map((id, i) => {
-          if (id === "sep") return <hr key={i} />;
-          const label = id === "launchpad" ? "Launchpad" : id === "trash" ? "Trash" : APPS[id].name;
-          const running = wm.wins.some((w) => w.app === id);
-          return (
-            <button type="button" key={id} className="dock-item" ref={(el) => { if (el) refs.current.set(id, el); else refs.current.delete(id); }} style={{ width: size, height: size }} aria-label={label}
-              onClick={() => (id === "launchpad" ? useWM.setState((s) => ({ launchpad: !s.launchpad, expose: false })) : id === "trash" ? wm.open("files", { path: TRASH }) : click(id))}
-              onContextMenu={(e) => showMenu({ clientX: e.clientX, clientY: e.clientY, preventDefault: () => e.preventDefault(), stopPropagation: () => e.stopPropagation() }, id === "launchpad" ? [{ label: "Show Apps", onClick: () => useWM.setState({ launchpad: true }) }] : id === "trash" ? [{ label: "Open", onClick: () => wm.open("files", { path: TRASH }) }, { label: "Empty Trash", disabled: !full, danger: true, onClick: emptyTrash }] : menu(id))}>
-              <AppIcon id={id === "trash" && full ? "trashfull" : id} />{id === "store" && <DockProgress />}<span className="tip">{label}</span>{running && <i />}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export function Launchpad() {
   const wm = useWM(), [q, setQ] = useState("");
   const apps = APP_IDS.filter((a) => (APPS[a].name + " " + (APPS[a].keywords ?? "")).toLowerCase().includes(q.toLowerCase()));
@@ -107,7 +55,7 @@ export function Launchpad() {
   return (
     <div className="launchpad" role="dialog" aria-label="Apps" onClick={close} onKeyDown={(e) => { if (e.key === "Escape") close(); if (e.key === "Enter" && apps[0] && (e.target as HTMLElement).tagName === "INPUT") wm.open(apps[0]); }}>
       <label className="searchf" onClick={(e) => e.stopPropagation()}><Search size={15} /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps" aria-label="Search apps" /></label>
-      <div className="lp-grid">{apps.map((a) => <button type="button" key={a} onClick={() => wm.open(a)}><AppIcon id={a} size={84} /><span>{APPS[a].name}</span></button>)}<SoftwareIcons query={q} size={84} /></div>
+      <div className="lp-grid">{apps.map((a) => <button type="button" key={a} onClick={() => wm.open(a)} onContextMenu={(e) => showMenu(e, [{ label: "Open", onClick: () => wm.open(a) }, pinItem(a)])}><AppIcon id={a} size={84} /><span>{APPS[a].name}</span></button>)}<SoftwareIcons query={q} size={84} /></div>
       {!apps.length && !!q && <p>No built-in apps match “{q}”.</p>}
     </div>
   );
