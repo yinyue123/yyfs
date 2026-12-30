@@ -132,8 +132,9 @@ function Detail({ a, onGet }: { a: CatalogApp; onGet: () => void }) {
 }
 
 export default function Store() {
-  const { compact, setTitle } = useWin(), { software, jobs } = useEngine(), [view, setView] = useState("discover"), [app, setApp] = useState<string | null>(null), [get, setGet] = useState<CatalogApp | null>(null), [detail, setDetail] = useState(true), [q, setQ] = useState("");
+  const { args, compact, setTitle } = useWin(), { software, jobs } = useEngine(), [view, setView] = useState("discover"), [app, setApp] = useState<string | null>(null), [get, setGet] = useState<CatalogApp | null>(null), [detail, setDetail] = useState(true), [q, setQ] = useState("");
   useEffect(() => setTitle("App Store"), [setTitle]);
+  useEffect(() => { const s = args.section; if (!s) return; const hit = CATALOG.some((a) => a.id === s); setApp(hit ? s : null); if (!hit) setView(s); setQ(""); setDetail(true); }, [args]);
   const live = jobs.filter(isActive), go = (v: string) => { setView(v); setApp(null); setQ(""); setDetail(true); }, cur = CATALOG.find((a) => a.id === app), t = q.trim().toLowerCase();
   const found = CATALOG.filter((a) => (t ? `${a.name} ${a.tagline} ${a.about} ${a.category}`.toLowerCase().includes(t) : a.category === view)), names: Record<string, string> = { discover: "Discover", installed: "Installed", downloads: "Downloads", custom: "Install your own" };
   const card = (a: CatalogApp) => <Card key={a.id} a={a} onOpen={() => { setApp(a.id); setDetail(true); }} onGet={() => setGet(a)} />;

@@ -1,6 +1,6 @@
 import type { Kind } from "@/lib/fs";
 
-export type AppId = "files" | "photos" | "movies" | "mail" | "notes" | "text" | "code" | "terminal" | "preview" | "word" | "excel" | "ppt" | "settings" | "store" | "docker" | "web";
+export type AppId = "files" | "photos" | "movies" | "mail" | "notes" | "text" | "code" | "terminal" | "preview" | "word" | "excel" | "ppt" | "settings" | "store" | "docker" | "web" | "tips" | "monitor" | "news";
 export type AppMeta = { name: string; w: number; h: number; single?: boolean; /** Opened by other apps, not listed on its own. */ hidden?: boolean; keywords?: string };
 
 export const APPS: Record<AppId, AppMeta> = {
@@ -18,6 +18,9 @@ export const APPS: Record<AppId, AppMeta> = {
   ppt: { name: "PowerPoint", w: 1120, h: 740, keywords: "pptx slides presentation" },
   store: { name: "App Store", w: 1000, h: 680, single: true, keywords: "software install download apps" },
   docker: { name: "Docker", w: 980, h: 620, single: true, keywords: "containers images volumes" },
+  monitor: { name: "Monitor", w: 960, h: 680, single: true, keywords: "cpu processor memory network disk load activity history performance" },
+  news: { name: "News", w: 1040, h: 700, single: true, keywords: "guides hardware software buying learn" },
+  tips: { name: "Tips", w: 860, h: 620, single: true, keywords: "help guide learn shortcuts" },
   web: { name: "Web App", w: 1040, h: 700, hidden: true },
   settings: { name: "Settings", w: 820, h: 600, single: true, keywords: "preferences wallpaper storage network users" },
 };

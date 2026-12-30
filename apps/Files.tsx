@@ -2,9 +2,8 @@
 import { ArrowLeft, ArrowRight, Clock, Clapperboard, Download, Ellipsis, FileText, FolderCode, FolderPlus, HardDrive, Image as Img, LayoutGrid, List, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { baseName, chooseUpload, dirName, download, duplicate, emptyTrash, ext, fmtDate, fmtSize, importFiles, join, kindOf, KIND_LABEL, listDir, mkdir, move, PROTECTED, removeForever, restore, trash, TRASH, uniquePath, useFileUrl, useFs, visible, type FNode } from "@/lib/fs";
-import { POOL } from "@/lib/mock";
 import { openPath } from "@/lib/open";
-import { showMenu, toast, useWin, useWM, type MenuItem } from "@/lib/store";
+import { showMenu, toast, usePool, useWin, useWM, type MenuItem } from "@/lib/store";
 import { FileIcon } from "@/components/icons";
 import { AppShell, Btn, cx, Empty, Row, SearchField, Segmented, Sheet, TB, useLongPress } from "@/components/ui";
 
@@ -35,6 +34,7 @@ function Item({ n, grid, selected, renaming, onSelect, onOpen, onMenu, onRename,
 }
 
 export default function Files() {
+  const POOL = usePool();
   const { args, setTitle, compact, mobile, id } = useWin();
   const nodes = useFs((s) => s.nodes);
   const [hist, setHist] = useState<{ list: string[]; i: number }>({ list: [args.path ?? "/"], i: 0 });

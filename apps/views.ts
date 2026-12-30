@@ -16,6 +16,9 @@ export const VIEWS: Record<AppId, ComponentType> = {
   ppt: lazy(() => import("./office/PowerPoint")),
   store: lazy(() => import("./Store")),
   docker: lazy(() => import("./Docker")),
+  monitor: lazy(() => import("./Monitor")),
+  news: lazy(() => import("./News")),
+  tips: lazy(() => import("./Tips")),
   web: lazy(() => import("./WebApp")),
   settings: lazy(() => import("./Settings")),
 };

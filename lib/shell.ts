@@ -1,6 +1,6 @@
 /** A small shell over the browser-side file layer. The NAS will replace this with a real PTY. */
 import { baseName, dirName, emptyTrash, fmtSize, join, listDir, mkdir, move, PROTECTED, readBlob, readText, trash, TRASH, useFs, visible, writeFile, kindOf } from "./fs";
-import { DEVICE, NET, POOL } from "./mock";
+import { DEVICE, NET, poolOf } from "./mock";
 import { openPath } from "./open";
 import { useSettings } from "./store";
 
@@ -41,7 +41,7 @@ export const CMDS: Record<string, Cmd> = {
     const f = a.filter((x) => x.startsWith("-")).join(""), raw = a.find((x) => !x.startsWith("-")) ?? ".", p = resolve(sh.cwd, raw), n = must(p, raw);
     const items = n.dir ? listDir(nodes(), p).filter((x) => f.includes("a") || visible({ ...x, path: "/" + baseName(x.path) })) : [n];
     const name = (x: { path: string; dir: boolean }) => (x.dir ? c(34, baseName(x.path) + "/") : kindOf(x) === "code" ? c(32, baseName(x.path)) : baseName(x.path));
-    return f.includes("l") ? items.map((x) => `${x.dir ? "drwxr-xr-x" : "-rw-r--r--"}  admin  ${(x.dir ? "-" : fmtSize(x.size)).padStart(8)}  ${new Date(x.mtime).toISOString().slice(0, 16).replace("T", " ")}  ${name(x)}`).join("\n") : items.map(name).join("  ");
+    return f.includes("l") ? items.map((x) => `${x.dir ? "drwxr-xr-x" : "-rw-r--r--"}  ${useSettings.getState().user}  ${(x.dir ? "-" : fmtSize(x.size)).padStart(8)}  ${new Date(x.mtime).toISOString().slice(0, 16).replace("T", " ")}  ${name(x)}`).join("\n") : items.map(name).join("  ");
   }],
   cd: ["change folder", (a, sh) => { const p = resolve(sh.cwd, a[0] ?? "/"); if (!must(p, a[0] ?? "/").dir) throw new Error(`${a[0]}: not a directory`); sh.cwd = p; return ""; }],
   pwd: ["print current folder", (_, sh) => sh.cwd],
@@ -56,11 +56,11 @@ export const CMDS: Record<string, Cmd> = {
   find: ["find by name: find <text>", (a, sh) => Object.keys(nodes()).filter((p) => (sh.cwd === "/" || p.startsWith(sh.cwd + "/")) && !p.startsWith(TRASH) && baseName(p).toLowerCase().includes((a[0] ?? "").toLowerCase())).sort().join("\n")],
   tree: ["show folders as a tree", (a, sh) => { const p = resolve(sh.cwd, a[0]); must(p, a[0] ?? "."); const w = (d: string, pre: string): string[] => { const l = listDir(nodes(), d).filter(visible); return l.flatMap((n, i) => [pre + (i === l.length - 1 ? "└── " : "├── ") + (n.dir ? c(34, baseName(n.path)) : baseName(n.path)), ...(n.dir ? w(n.path, pre + (i === l.length - 1 ? "    " : "│   ")) : [])]); }; return [c(34, p), ...w(p, "")].join("\n"); }],
   echo: ["print text", (a) => a.join(" ")],
-  df: ["storage use (demo figures)", () => `Pool         Size     Used     Free\n${POOL.name}    ${fmtSize(POOL.total).padEnd(8)} ${fmtSize(POOL.used).padEnd(8)} ${fmtSize(POOL.total - POOL.used)}`],
-  neofetch: ["system summary (demo figures)", (_, sh) => { const art = ["╭───────────╮", "│ ● ═══════ │", "├───────────┤", "│ ● ═══════ │", "├───────────┤", "│ ● ═══════ │", "╰───────────╯"], info = [c(1, "admin") + "@" + c(1, useSettings.getState().serverName), "─".repeat(18), `Model    ${DEVICE.model}`, `CPU      ${DEVICE.cpu}`, `Memory   ${DEVICE.memory}`, `Storage  ${fmtSize(POOL.total)}, ${POOL.level}`, `Session  ${up(Date.now() - sh.started)}`]; return art.map((l, i) => c(35, l) + "   " + info[i]).join("\n"); }],
+  df: ["storage use (demo figures)", () => `Pool         Size     Used     Free\n${poolOf(useSettings.getState().raid).name}    ${fmtSize(poolOf(useSettings.getState().raid).total).padEnd(8)} ${fmtSize(poolOf(useSettings.getState().raid).used).padEnd(8)} ${fmtSize(poolOf(useSettings.getState().raid).total - poolOf(useSettings.getState().raid).used)}`],
+  neofetch: ["system summary (demo figures)", (_, sh) => { const art = ["╭───────────╮", "│ ● ═══════ │", "├───────────┤", "│ ● ═══════ │", "├───────────┤", "│ ● ═══════ │", "╰───────────╯"], info = [c(1, useSettings.getState().user) + "@" + c(1, useSettings.getState().serverName), "─".repeat(18), `Model    ${DEVICE.model}`, `CPU      ${DEVICE.cpu}`, `Memory   ${DEVICE.memory}`, `Storage  ${fmtSize(poolOf(useSettings.getState().raid).total)}, ${poolOf(useSettings.getState().raid).level}`, `Session  ${up(Date.now() - sh.started)}`]; return art.map((l, i) => c(35, l) + "   " + info[i]).join("\n"); }],
   ip: ["network address (demo figures)", () => `eth0  ${NET.ip}  gateway ${NET.gateway}  ${NET.speed}`],
   date: ["date and time", () => new Date().toString()],
-  whoami: ["current user", () => "admin"],
+  whoami: ["current user", () => useSettings.getState().user],
   uname: ["system name", () => `yyfs ${DEVICE.version}`],
   history: ["previous commands", (_, sh) => sh.history.map((h, i) => `${String(i + 1).padStart(4)}  ${h}`).join("\n")],
   "empty-trash": ["delete everything in the Trash", () => { emptyTrash(); return ""; }],

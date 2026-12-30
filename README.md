@@ -21,15 +21,21 @@ bun run build && bun run start
 | `apps/` | One file per app, plus `meta.ts` (names, sizes) and `views.ts` (lazy loading) |
 | `apps/office/` | Word, Excel and PowerPoint, using the BetterOffice editors |
 | `components/` | Window frame, desktop, phone, overlays, icons, shared controls |
+| `components/Setup.tsx` | Setup assistant shown on first use, and from Settings → About |
 | `lib/fs.ts` | File layer. Every app reads and writes through it |
 | `lib/store.ts` | Window manager and settings |
 | `lib/catalog.ts` | Software listed in the App Store |
 | `lib/engine.ts` | Installed software, downloads, containers and volumes (simulated) |
+| `lib/metrics.ts` | Load figures for Monitor and Docker (simulated) |
+| `lib/guides.ts` | Buying and software guides for News, and the hardware finder |
 | `lib/shell.ts` | Commands for the simulated terminal |
 | `lib/mock.ts` | Sample hardware figures |
 
 ## Connecting a server
 
+- Monitor: replace `sample` and `history` in `lib/metrics.ts` with readings the server collects and stores.
+- News: `/news` is public on purpose, so people can read it before signing in. Keep it free of anything private.
+- Setup: `components/Setup.tsx` checks the owner’s password but does not keep or send it. Create the account on the server there, and build the drive pool from the chosen level.
 - Files: replace the internals of `lib/fs.ts`.
 - Terminal: replace `run` in `lib/shell.ts` with a connection to a real shell.
 - App Store and Docker: replace the actions in `lib/engine.ts`. Controlling Docker means controlling the whole server, so add sign-in first.

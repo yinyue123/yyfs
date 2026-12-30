@@ -3,19 +3,19 @@ import { Boxes, Container, Database, HardDriveDownload, Play, RotateCw, ScrollTe
 import { useEffect, useState } from "react";
 import { activeJob, askRemove, cid, isActive, power, removeVolume, sampleLogs, useEngine, type Software } from "@/lib/engine";
 import { fmtDate, fmtSize } from "@/lib/fs";
+import { appLoad } from "@/lib/metrics";
 import { useWin, useWM } from "@/lib/store";
 import { SoftIcon } from "@/components/software";
 import { AppShell, Btn, cx, Empty, Row, Sheet, TB } from "@/components/ui";
 
 const ago = (t: number) => { const m = Math.max(0, Math.floor((Date.now() - t) / 6e4)); return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} days`; };
-/** Sample load, steady per app with a little movement. */
-function useLoad(s: Software[]) {
-  const [n, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 2000); return () => clearInterval(t); }, []);
-  return (x: Software) => { if (!x.running || !s.length) return { cpu: 0, mem: 0 }; const k = x.id.length * 7 + x.mb; return { cpu: 0.4 + (k % 40) / 10 + Math.abs(Math.sin(n / 2 + k)) * 2.5, mem: (60 + (k % 380) + Math.sin(n / 3 + k) * 6) * 1e6 }; };
+function useLoad() {
+  const [now, tick] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => tick(Date.now()), 2000); return () => clearInterval(t); }, []);
+  return (x: Software) => appLoad(x, now);
 }
 export default function Docker() {
-  const { compact, setTitle } = useWin(), { software, images, volumes, jobs } = useEngine(), open = useWM((w) => w.open), load = useLoad(software);
+  const { compact, setTitle } = useWin(), { software, images, volumes, jobs } = useEngine(), open = useWM((w) => w.open), load = useLoad();
   const [view, setView] = useState("containers"), [detail, setDetail] = useState(true), [log, setLog] = useState<string | null>(null), [vol, setVol] = useState<string | null>(null);
   useEffect(() => setTitle("Docker"), [setTitle]);
   const go = (v: string) => { setView(v); setDetail(true); }, up = software.filter((s) => s.running), logs = software.find((s) => s.id === log), all = up.map(load), title = { containers: "Containers", images: "Images", volumes: "Volumes" }[view]!;

@@ -107,6 +107,12 @@ export function install(spec: Spec) {
   set({ jobs: [{ id: uid(), kind: "install", spec, phase: "waiting", step: 0, rate: 0, at: Date.now(), layers: w.map((x) => ({ id: hex(12), tot: (x / sum) * spec.mb * 1e6, cur: 0 })) }, ...others(spec.id)] });
   run();
 }
+/** Install a catalogue app with its usual choices, on the first free ports. */
+export function quickInstall(id: string) {
+  const s = fromCatalog(id), taken = usedPorts(), was = s.ports[0]?.host;
+  s.ports = s.ports.map((p) => { const host = freePort(p.host, taken); taken.add(host); return { ...p, host }; });
+  install({ ...s, web: s.web === was ? s.ports[0]?.host : s.web });
+}
 export function remove(app: string, data: boolean) {
   const s = get().software.find((x) => x.id === app);
   if (!s || get().jobs.some((j) => j.spec.id === app && isActive(j))) return;

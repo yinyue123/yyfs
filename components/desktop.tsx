@@ -13,11 +13,11 @@ export function useNow(ms = 1000) {
   useEffect(() => { const t = setInterval(() => set(new Date()), ms); return () => clearInterval(t); }, [ms]);
   return now;
 }
-export const useTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: !useSettings((s) => s.clock24) });
+export const useTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: !useSettings((s) => s.clock24), timeZone: useSettings((s) => s.tz) || undefined });
 export const useOnline = () => useSyncExternalStore((cb) => { addEventListener("online", cb); addEventListener("offline", cb); return () => { removeEventListener("online", cb); removeEventListener("offline", cb); }; }, () => navigator.onLine, () => true);
 
 export function MenuBar() {
-  const wm = useWM(), now = useNow(), time = useTime(now), online = useOnline();
+  const wm = useWM(), now = useNow(), time = useTime(now), online = useOnline(), tz = useSettings((s) => s.tz) || undefined;
   const win = wm.wins.find((w) => w.id === wm.focused), app: AppId = win?.app ?? "files", name = app === "web" ? win?.title ?? "Web App" : APPS[app].name;
   const [open, setOpen] = useState(-1);
   const sizing = (label: string, m: "full" | "left" | "right"): MenuItem => ({ label, disabled: !win, checked: win?.max === m, onClick: () => win && wm.setMax(win.id, m) });
@@ -29,6 +29,7 @@ export function MenuBar() {
     ["View", [{ label: "Show All Windows", hint: "F3", disabled: !wm.wins.some((w) => !w.min), onClick: () => useWM.setState({ expose: true }) }, { label: "Show Desktop", disabled: !wm.wins.length, onClick: wm.showDesktop }, "-", { label: "Toggle Full Screen", onClick: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()) }], "View"],
     ["Window", [{ label: "Minimize", disabled: !win, onClick: () => win && wm.minimize(win.id) }, sizing("Fill Screen", "full"), sizing("Left Half", "left"), sizing("Right Half", "right"),
       ...(wm.wins.length ? ["-" as const] : []), ...wm.wins.map((w): MenuItem => ({ label: w.title || APPS[w.app].name, checked: w.id === wm.focused, onClick: () => wm.focus(w.id) }))], "Window"],
+    ["Help", [{ label: "Tips", onClick: () => wm.open("tips") }, { label: "Keyboard Shortcuts", onClick: () => wm.open("tips", { section: "keys" }) }, "-", { label: "News and Guides", onClick: () => wm.open("news") }], "Help"],
   ];
   const drop = (i: number, el: HTMLElement) => { const r = el.getBoundingClientRect(); useWM.setState({ menu: { x: r.left, y: r.bottom + 1, items: menus[i][1] } }); setOpen(i); };
   useEffect(() => { if (!wm.menu) setOpen(-1); }, [wm.menu]);
@@ -41,13 +42,13 @@ export function MenuBar() {
         <button type="button" aria-label={online ? "Connected" : "Offline"} title={online ? "Connected" : "Offline"} onClick={() => wm.open("settings", { section: "network" })}>{online ? <Wifi size={16} /> : <WifiOff size={16} />}</button>
         <button type="button" aria-label="Search" title="Search (Ctrl K)" onClick={() => useWM.setState({ spotlight: true })}><Search size={15} /></button>
         <button type="button" aria-label="Control Center" onClick={() => useWM.setState((s) => ({ control: !s.control }))} data-control><SlidersHorizontal size={15} /></button>
-        <button type="button" className="clock" onClick={() => useWM.setState((s) => ({ control: !s.control }))} data-control>{now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}&ensp;{time}</button>
+        <button type="button" className="clock" onClick={() => useWM.setState((s) => ({ control: !s.control }))} data-control>{now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: tz })}&ensp;{time}</button>
       </div>
     </header>
   );
 }
 
-const DOCK: (AppId | "launchpad" | "trash" | "sep")[] = ["files", "launchpad", "store", "photos", "movies", "mail", "notes", "sep", "word", "excel", "ppt", "preview", "sep", "text", "code", "terminal", "docker", "settings", "sep", "trash"];
+const DOCK: (AppId | "launchpad" | "trash" | "sep")[] = ["files", "launchpad", "store", "photos", "movies", "mail", "notes", "news", "sep", "word", "excel", "ppt", "preview", "sep", "text", "code", "terminal", "docker", "monitor", "settings", "sep", "trash"];
 
 export function Dock() {
   const wm = useWM(), st = useSettings(), v = useViewport(), nodes = useFs((s) => s.nodes);

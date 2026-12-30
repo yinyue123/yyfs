@@ -3,9 +3,8 @@ import { Check, Circle, FileSearch, Layers, Monitor, Moon, PictureInPicture2, Se
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { APPS, APP_IDS, type AppId } from "@/apps/meta";
 import { baseName, dirName, ext, fmtDate, fmtSize, kindOf, useFs, visible } from "@/lib/fs";
-import { POOL } from "@/lib/mock";
 import { openPath } from "@/lib/open";
-import { ACCENTS, useDark, useSettings, useViewport, useWM, WALLPAPERS } from "@/lib/store";
+import { ACCENTS, useDark, usePool, useSettings, useViewport, useWM, WALLPAPERS } from "@/lib/store";
 import { AppIcon, FileIcon } from "./icons";
 import { SoftIcon } from "./software";
 import { openSoftware, useEngine } from "@/lib/engine";
@@ -63,6 +62,7 @@ export function Spotlight() {
 }
 
 export function ControlCenter() {
+  const POOL = usePool();
   const st = useSettings(), dark = useDark(), v = useViewport(), wm = useWM(), ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const f = (e: PointerEvent) => { const t = e.target as HTMLElement; if (!ref.current?.contains(t) && !t.closest("[data-control]")) useWM.setState({ control: false }); };

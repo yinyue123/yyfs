@@ -20,7 +20,7 @@ export default function Terminal() {
     const fit = new FitAddon(); t.loadAddon(fit); t.open(host.current!); term.current = t;
     const sh: Sh = { cwd: "/", history: [], started: Date.now() };
     let line = "", at = 0, h = 0;
-    const prompt = () => { setTitle(`Terminal: ${sh.cwd === "/" ? "~" : baseName(sh.cwd)}`); return `\x1b[32madmin@${useSettings.getState().serverName}\x1b[0m \x1b[34m${sh.cwd === "/" ? "~" : "~" + sh.cwd}\x1b[0m $ `; };
+    const prompt = () => { setTitle(`Terminal: ${sh.cwd === "/" ? "~" : baseName(sh.cwd)}`); return `\x1b[32m${useSettings.getState().user}@${useSettings.getState().serverName}\x1b[0m \x1b[34m${sh.cwd === "/" ? "~" : "~" + sh.cwd}\x1b[0m $ `; };
     let ps = prompt(), row = 0;
     // eslint-disable-next-line no-control-regex
     const width = (s: string) => [...s.replace(/\x1b\[\d+m/g, "")].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\u{1f300}-\u{1faff}]/u.test(ch) ? 2 : 1), 0);

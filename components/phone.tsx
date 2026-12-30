@@ -2,9 +2,8 @@
 import { BatteryFull, BatteryLow, BatteryMedium, HardDrive, Home, Layers, Search, Trash2, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { APPS, type AppId } from "@/apps/meta";
-import { POOL } from "@/lib/mock";
 import { fmtSize } from "@/lib/fs";
-import { showMenu, useSettings, useViewport, useWM } from "@/lib/store";
+import { showMenu, usePool, useSettings, useViewport, useWM } from "@/lib/store";
 import { useNow, useOnline, useTime } from "./desktop";
 import { AppIcon } from "./icons";
 import { SoftwareIcons, WinIcon } from "./software";
@@ -28,7 +27,7 @@ export function StatusBar({ light }: { light: boolean }) {
   );
 }
 
-const GRID: AppId[] = ["store", "docker", "movies", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
+const GRID: AppId[] = ["store", "news", "tips", "monitor", "docker", "movies", "notes", "preview", "word", "excel", "ppt", "text", "code", "settings"];
 const TRAY: AppId[] = ["files", "mail", "terminal", "photos"];
 function HomeIcon({ id, label = true }: { id: AppId; label?: boolean }) {
   const open = useWM((s) => s.open), n = useWM((s) => s.wins.filter((w) => w.app === id).length);
@@ -36,11 +35,11 @@ function HomeIcon({ id, label = true }: { id: AppId; label?: boolean }) {
   return <button type="button" className="home-icon" aria-label={APPS[id].name} onClick={() => open(id)} {...press}><AppIcon id={id} />{label && <span>{APPS[id].name}</span>}</button>;
 }
 export function HomeScreen() {
-  const now = useNow(), open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
+  const POOL = usePool(), now = useNow(), timeZone = useSettings((s) => s.tz) || undefined, open = useWM((s) => s.open), away = useWM((s) => s.view !== "home"), used = POOL.used / POOL.total;
   return (
     <div className={cx("home", away && "away")} inert={away}>
       <div className="widgets">
-        <button type="button" className="widget cal" onClick={() => open("notes")} aria-label="Date, opens Notes"><em>{now.toLocaleDateString(undefined, { weekday: "long" })}</em><b>{now.getDate()}</b><span>{now.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</span></button>
+        <button type="button" className="widget cal" onClick={() => open("notes")} aria-label="Date, opens Notes"><em>{now.toLocaleDateString(undefined, { weekday: "long", timeZone })}</em><b>{now.toLocaleDateString("en", { day: "numeric", timeZone })}</b><span>{now.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone })}</span></button>
         <button type="button" className="widget sto" onClick={() => open("settings", { section: "storage" })}><em><HardDrive size={15} />Storage</em><b>{fmtSize(POOL.total - POOL.used)}</b><span>free of {fmtSize(POOL.total)}</span><i className="meter"><i style={{ width: used * 100 + "%" }} /></i></button>
       </div>
       <div className="home-grid">{GRID.map((id) => <HomeIcon key={id} id={id} />)}<SoftwareIcons className="home-icon" /></div>

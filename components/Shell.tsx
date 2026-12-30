@@ -1,20 +1,19 @@
 "use client";
 import { useEffect, type CSSProperties } from "react";
 import { chooseUpload, importFiles, initFs, mkdir, uniquePath, useFs } from "@/lib/fs";
-import { ACCENTS, showMenu, toast, useDark, useSettings, useViewport, useWM } from "@/lib/store";
+import { showMenu, toast, useApplyTheme, useSettings, useViewport, useWM } from "@/lib/store";
 import { Dock, Launchpad, MenuBar } from "./desktop";
 import { ContextMenu, ControlCenter, FilePicker, Spotlight } from "./overlays";
 import { FloatingBall, HomeBar, HomeScreen, StatusBar, Switcher } from "./phone";
+import Setup from "./Setup";
 import { RemoveDialog } from "./software";
 import { cx } from "./ui";
 import { WindowFrame } from "./window";
 
 export default function Shell() {
-  const v = useViewport(), wm = useWM(), dark = useDark(), ready = useFs((s) => s.ready);
-  const accent = useSettings((s) => s.accent), wallpaper = useSettings((s) => s.wallpaper);
+  const v = useViewport(), wm = useWM(), dark = useApplyTheme(), ready = useFs((s) => s.ready);
+  const setup = useSettings((s) => s.setup), wallpaper = useSettings((s) => s.wallpaper);
   useEffect(() => { void initFs(); }, []);
-  useEffect(() => { document.documentElement.classList.toggle("dark", dark); document.documentElement.style.colorScheme = dark ? "dark" : "light"; }, [dark]);
-  useEffect(() => { document.documentElement.style.setProperty("--accent", ACCENTS[accent]); }, [accent]);
   // Keep state sensible when the layout flips between desktop and phone.
   useEffect(() => {
     const s = useWM.getState();
@@ -22,6 +21,7 @@ export default function Shell() {
   }, [v.mobile]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (useSettings.getState().setup !== "done") return;
       const s = useWM.getState();
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === "KeyK") { e.preventDefault(); useWM.setState({ spotlight: !s.spotlight }); }
       if (e.key === "F3") { e.preventDefault(); if (viewportMobile()) s.switcher(); else useWM.setState({ expose: !s.expose && s.wins.some((w) => !w.min) }); }
@@ -42,7 +42,8 @@ export default function Shell() {
     { label: "Change Wallpaper…", onClick: () => wm.open("settings", { section: "wallpaper" }) }, { label: "Show All Windows", disabled: !wm.wins.some((w) => !w.min), onClick: () => useWM.setState({ expose: true }) },
   ]);
   return (
-    <div className={cx("os", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
+    <>
+    <div inert={setup !== "done"} className={cx("os", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop={async (e) => { if (e.defaultPrevented || !e.dataTransfer.files.length) return; e.preventDefault(); const p = await importFiles(e.dataTransfer.files, "/Downloads"); toast(`${p.length} ${p.length === 1 ? "file" : "files"} added to Downloads`); }}>
       <div className="wall" style={{ backgroundImage: `url(/wallpapers/${wallpaper}.jpg)` }} onContextMenu={m ? undefined : deskMenu} onClick={() => useWM.setState({ expose: false })} />
@@ -65,5 +66,7 @@ export default function Shell() {
       <ContextMenu />
       {wm.toast && <div className="toast" role="status" key={wm.toast.id}>{wm.toast.text}</div>}
     </div>
+    {setup !== "done" && <Setup phone={m} />}
+    </>
   );
 }

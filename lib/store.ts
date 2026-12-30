@@ -1,9 +1,10 @@
 "use client";
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { APPS, type AppId } from "@/apps/meta";
 import { moveListeners } from "./fs";
+import { poolOf, type Level } from "./mock";
 
 /* ---------- viewport ---------- */
 const MENUBAR = 28;
@@ -26,20 +27,39 @@ type Settings = {
   dockSize: number; magnify: boolean; autoHide: boolean; clock24: boolean;
   ball: boolean; ballSize: number; ballPos: { left: boolean; y: number };
   serverName: string; services: Record<string, boolean>;
+  /** Owner of the server. The password is never kept here. */
+  fullName: string; user: string;
+  /** IANA name; empty follows the browser. */
+  tz: string; raid: Level;
+  /** "new" until the setup assistant finishes, "again" when it is opened from Settings. */
+  setup: "new" | "again" | "done"; setupStep: string;
+  /** Guides kept in News, and tips already read. */
+  saved: string[]; seen: string[];
   set: (p: Partial<Settings>) => void;
 };
 export const useSettings = create<Settings>()(persist((set) => ({
   theme: "auto", accent: "blue", wallpaper: "tide", dockSize: 54, magnify: true, autoHide: false, clock24: true,
   ball: true, ballSize: 54, ballPos: { left: false, y: 0.62 },
-  serverName: "yyfs", services: { smb: true, nfs: false, webdav: true, ssh: true, dlna: false },
+  serverName: "yyfs", services: { smb: true, nfs: false, webdav: true, ssh: false, dlna: false },
+  fullName: "", user: "admin", tz: "", raid: "raid5", setup: "new", setupStep: "", saved: [], seen: [],
   set: (p) => set(p),
 }), { name: "yyfs-settings" }));
+
+export const usePool = () => poolOf(useSettings((s) => s.raid));
 
 const sysDark = () => matchMedia("(prefers-color-scheme: dark)");
 export function useDark() {
   const theme = useSettings((s) => s.theme);
   const sys = useSyncExternalStore((cb) => { const m = sysDark(); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); }, () => sysDark().matches, () => false);
   return theme === "auto" ? sys : theme === "dark";
+}
+
+/** Puts the chosen theme and accent on the page. */
+export function useApplyTheme() {
+  const dark = useDark(), accent = useSettings((s) => s.accent);
+  useEffect(() => { document.documentElement.classList.toggle("dark", dark); document.documentElement.style.colorScheme = dark ? "dark" : "light"; }, [dark]);
+  useEffect(() => { document.documentElement.style.setProperty("--accent", ACCENTS[accent]); }, [accent]);
+  return dark;
 }
 
 /* ---------- windows ---------- */
