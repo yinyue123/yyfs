@@ -3,8 +3,9 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from "reac
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { APPS, type AppId } from "@/apps/meta";
-import { moveListeners } from "./fs";
+import { moveListeners, notices } from "./fs";
 import { poolOf, type Level } from "./mock";
+import { isRemote, useNas } from "./nas";
 
 /* ---------- viewport ---------- */
 const MENUBAR = 28;
@@ -48,7 +49,10 @@ export const useSettings = create<Settings>()(persist((set) => ({
   set: (p) => set(p),
 }), { name: "yyfs-settings" }));
 
-export const usePool = () => poolOf(useSettings((s) => s.raid));
+export function usePool() {
+  const raid = useSettings((s) => s.raid), total = useNas((s) => s.total), free = useNas((s) => s.free);
+  return isRemote() ? { ...poolOf(raid), name: "NAS storage", level: "", total, used: total - free, usage: [], disks: [] } : poolOf(raid);
+}
 
 const sysDark = () => matchMedia("(prefers-color-scheme: dark)");
 export function useDark() {
@@ -157,6 +161,7 @@ export const toast = (text: string) => {
   useWM.setState({ toast: { id, text } });
   setTimeout(() => useWM.getState().toast?.id === id && useWM.setState({ toast: null }), 5000);
 };
+notices.add(toast);
 export const showMenu = (e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void }, items: MenuItem[]) => {
   e.preventDefault?.(); e.stopPropagation?.();
   useWM.setState({ menu: { x: e.clientX, y: e.clientY, items } });

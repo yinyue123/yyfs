@@ -16,7 +16,7 @@ endif
 
 EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_EPOLL=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_LINUXAIO=0 -DEV_USE_IOURING=0 \
            -DEV_USE_INOTIFY=0 -DEV_USE_EVENTFD=1 -DEV_USE_SIGNALFD=0 -DEV_USE_TIMERFD=0 -DEV_USE_MONOTONIC=1 \
-           -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0
+           -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
 DEFS    := -D_GNU_SOURCE $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
            -DINI_ALLOW_INLINE_COMMENTS=1 -DINI_STOP_ON_FIRST_ERROR=1 -DINI_MAX_LINE=1024
 INCS    := -Icommon -Irtc -Ithird_party/libev -Ithird_party/inih -Ithird_party/cjson -Ithird_party/picohttpparser \
@@ -24,7 +24,7 @@ INCS    := -Icommon -Irtc -Ithird_party/libev -Ithird_party/inih -Ithird_party/c
 CFLAGS  += $(OPT) -std=gnu11 -fno-strict-aliasing -ffunction-sections -fdata-sections $(INCS) $(DEFS)
 WARN    := -Wall -Wextra -Wno-unused-parameter -Wshadow -Wformat=2 -Wno-format-truncation
 LDFLAGS += -Wl,--gc-sections
-LIBS    := -lm -lpthread
+LIBS    := -lm -lpthread -lutil
 SCTP_DEFS := -D__Userspace__ -DSCTP_SIMPLE_ALLOCATOR -DSCTP_PROCESS_LEVEL_LOCKS -DHAVE_SYS_QUEUE_H -DHAVE_STDATOMIC_H
 
 TP_SRC := third_party/libev/ev.c third_party/inih/ini.c third_party/cjson/cJSON.c third_party/picohttpparser/picohttpparser.c \
@@ -44,13 +44,13 @@ $(B)/libthird.a: $(call obj,$(TP_SRC))
 $(B)/librtc.a: $(call obj,$(COMMON) $(RTC))
 	rm -f $@; ar rcs $@ $^
 
-$(B)/obj/third_party/usrsctp/%.o: third_party/usrsctp/%.c
+$(B)/obj/third_party/usrsctp/%.o: third_party/usrsctp/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SCTP_DEFS) -w -c $< -o $@
-$(B)/obj/third_party/%.o: third_party/%.c common/rd_mbedtls_config.h
+$(B)/obj/third_party/%.o: third_party/%.c common/rd_mbedtls_config.h Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -w -c $< -o $@
-$(B)/obj/%.o: %.c
+$(B)/obj/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
 

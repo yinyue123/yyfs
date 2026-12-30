@@ -329,3 +329,13 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 8px; margin-left: 5px
 .dock-item { touch-action: none; } .dock-item.held { opacity: 0; } .dragging .dock .tip { opacity: 0; } .dock-ghost { position: fixed; z-index: 60; pointer-events: none; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, .3)); } .dock-ghost span:last-child:not(.app-icon) { position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50%; padding: 3px 10px; border-radius: 7px; background: var(--menu); font-weight: 500; }
 .pin-line { gap: 6px !important; } .pin-line .grow { margin-left: 6px; } .pin-line .app-icon { box-shadow: none; } .pin-reset { text-align: right; } .tray { min-height: 90px; } .tray .home-icon > span:not(.app-icon) { display: none; }
 .home { overflow: hidden; gap: 12px; } .home-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 20px; margin: 0 -20px; padding: 0 20px 14px; mask-image: linear-gradient(#000 calc(100% - 18px), transparent); } .home-scroll > * { flex: none; } .home > :is(.home-search, .tray) { flex: none; margin-top: 0; }
+
+/* ---------- connected to a NAS ---------- */
+.signin.su-panel { height: auto; max-height: calc(100vh - 40px); width: min(480px, calc(100vw - 40px)); padding-top: 34px; } .setup.phone .signin.su-panel { height: auto; max-height: none; width: auto; }
+.signin .su-foot { justify-content: flex-end; } .signin-spin { margin: 24px 0 10px; }
+.signin-cmd { display: block; padding: 14px 16px; border-radius: 10px; background: var(--fill); font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
+.xfers { position: fixed; z-index: 994; right: 14px; bottom: 96px; width: min(300px, calc(100vw - 28px)); display: grid; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--menu); backdrop-filter: blur(34px) saturate(1.7); box-shadow: 0 0 0 .5px var(--line), 0 10px 34px rgba(0, 0, 0, .25); }
+.xfers span { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; } .xfers span b { flex: 1; font-weight: 550; } .xfers em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; } .xfers .meter { margin: 0; } .xfers small { display: block; color: var(--muted); }
+.turn-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; padding: 10px 12px; } .turn-add .field:first-child { grid-column: 1 / -1; } .turn-add .btn { height: 32px; }
+.mv-art img { width: 100%; height: 100%; object-fit: cover; }
+.orig { font-variant-numeric: tabular-nums; }

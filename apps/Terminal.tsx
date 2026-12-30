@@ -5,19 +5,35 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { Plus } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { baseName } from "@/lib/fs";
+import { isRemote, openTerminal, type TermLink } from "@/lib/nas";
 import { CLEAR, complete, EXIT, run, type Sh } from "@/lib/shell";
-import { useFocused, useSettings, useWin, useWM } from "@/lib/store";
+import { closeHooks, useFocused, useSettings, useWin, useWM } from "@/lib/store";
 import { AppShell, TB } from "@/components/ui";
 
 const KEYS: [string, string][] = [["tab", "\t"], ["ctrl C", "\x03"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"], ["~", "~"], ["/", "/"], ["-", "-"], [">", ">"]];
 
 export default function Terminal() {
-  const { mobile, close, setTitle } = useWin(), focused = useFocused(), host = useRef<HTMLDivElement>(null), term = useRef<XTerm | null>(null), input = useRef<(d: string) => void>(() => {});
+  const { id, mobile, close, setTitle } = useWin(), focused = useFocused(), host = useRef<HTMLDivElement>(null), term = useRef<XTerm | null>(null), input = useRef<(d: string) => void>(() => {});
   const openNew = useWM((s) => s.open);
   useEffect(() => {
     const t = new XTerm({ fontFamily: 'ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace', fontSize: 13, lineHeight: 1.25, cursorBlink: true, cursorStyle: "bar", allowTransparency: true, scrollback: 3000,
       theme: { background: "#00000000", foreground: "#e9ebf0", cursor: "#ffffff", selectionBackground: "#5b7cff66", black: "#2a2d35", red: "#ff7b72", green: "#6fe08b", yellow: "#f5cf6b", blue: "#79b8ff", magenta: "#d7a1ff", cyan: "#6fe0e6", white: "#e9ebf0" } });
     const fit = new FitAddon(); t.loadAddon(fit); t.open(host.current!); term.current = t;
+    const doFit = () => { if (host.current?.offsetWidth) { fit.fit(); } };
+    const ro = new ResizeObserver(doFit); ro.observe(host.current!);
+    doFit();
+    if (isRemote()) { // a real shell on the NAS
+      let link: TermLink | null = null, dead = false;
+      const send = (d: string) => link?.type(d);
+      input.current = (d) => { send(d); t.focus(); };
+      t.onData(send); t.onResize(({ cols, rows }) => link?.resize(cols, rows)); t.onTitleChange((x) => setTitle(x || "Terminal"));
+      setTitle("Terminal");
+      // A closed window ends its shell. A reload or a lost line does not: the next window goes on with it.
+      closeHooks.set(id, () => { link?.leave(true); link = null; });
+      openTerminal(() => ({ cols: t.cols, rows: t.rows }), { data: (d) => t.write(d), exit: () => { if (!dead) close(); }, reset: () => t.reset() })
+        .then((l) => { if (dead) l.leave(true); else { link = l; if (t.cols !== 80 || t.rows !== 24) l.resize(t.cols, t.rows); } }).catch((e: Error) => t.write(`\x1b[31m${e.message}\x1b[0m\r\n`));
+      return () => { dead = true; closeHooks.delete(id); link?.leave(true); ro.disconnect(); t.dispose(); term.current = null; };
+    }
     const sh: Sh = { cwd: "/", history: [], started: Date.now() };
     let line = "", at = 0, h = 0;
     const prompt = () => { setTitle(`Terminal: ${sh.cwd === "/" ? "~" : baseName(sh.cwd)}`); return `\x1b[32m${useSettings.getState().user}@${useSettings.getState().serverName}\x1b[0m \x1b[34m${sh.cwd === "/" ? "~" : "~" + sh.cwd}\x1b[0m $ `; };
@@ -66,11 +82,9 @@ export default function Terminal() {
     input.current = (d) => { void feed(d); t.focus(); };
     t.onData((d) => void feed(d));
     t.write("Welcome to yyfs. This terminal works on the files in this browser until the server is connected.\r\nType \x1b[36mhelp\x1b[0m to see the commands.\r\n\r\n");
-    const doFit = () => { if (host.current?.offsetWidth) { fit.fit(); } };
-    doFit(); draw();
-    const ro = new ResizeObserver(doFit); ro.observe(host.current!);
+    draw();
     return () => { ro.disconnect(); t.dispose(); term.current = null; };
-  }, [close, setTitle]);
+  }, [close, setTitle, id]);
   useEffect(() => { if (focused && !mobile) term.current?.focus(); }, [focused, mobile]);
   return (
     <AppShell className="term" title="Terminal" tools={<TB label="New terminal" onClick={() => openNew("terminal", {}, true)}><Plus size={18} /></TB>}>

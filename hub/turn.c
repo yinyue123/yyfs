@@ -278,6 +278,9 @@ static int open_relay(alloc_t *a)
         struct sockaddr_in sin = { .sin_family = AF_INET, .sin_port = htons((uint16_t)port) };
         int sz = 512 * 1024;
         setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const void *)&sz, sizeof sz);
+#ifdef SO_RCVBUFFORCE /* past net.core.rmem_max, if allowed */
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUFFORCE, (const void *)&sz, sizeof sz);
+#endif
         setsockopt(fd, SOL_SOCKET, SO_SNDBUF, (const void *)&sz, sizeof sz);
         if (fd >= 0 && bind(fd, (struct sockaddr *)&sin, sizeof sin) == 0) {
             a->fd = fd;
@@ -585,6 +588,9 @@ int turn_start(void)
     T.fd = rd_socket(AF_INET, SOCK_DGRAM, 0);
     int sz = 1024 * 1024;
     setsockopt(T.fd, SOL_SOCKET, SO_RCVBUF, (const void *)&sz, sizeof sz);
+#ifdef SO_RCVBUFFORCE /* past net.core.rmem_max, if allowed */
+    setsockopt(T.fd, SOL_SOCKET, SO_RCVBUFFORCE, (const void *)&sz, sizeof sz);
+#endif
     setsockopt(T.fd, SOL_SOCKET, SO_SNDBUF, (const void *)&sz, sizeof sz);
     if (T.fd < 0 || bind(T.fd, ai->ai_addr, (socklen_t)ai->ai_addrlen) < 0) {
         LOGE("turn: cannot listen on %s: %s", listen, rd_sock_strerror(rd_sock_error()));

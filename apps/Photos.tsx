@@ -3,18 +3,22 @@ import { ChevronLeft, ChevronRight, Download, Heart, Images, Info, Minus, Plus, 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { baseName, chooseUpload, dirName, download, fmtSize, kindOf, trash, useFileUrl, useFs, visible, type FNode } from "@/lib/fs";
+import { isRemote } from "@/lib/nas";
+import { baseName, chooseUpload, dirName, download, ext, fmtSize, kindOf, trash, useFileUrl, useFs, useNear, visible, type FNode } from "@/lib/fs";
 import { toast, useFocused, useSettings, useWin } from "@/lib/store";
 import { AppShell, Btn, cx, Empty, Row, TB } from "@/components/ui";
 
 const useFav = create<{ ids: string[]; toggle: (id: string) => void }>()(persist((set) => ({ ids: [], toggle: (id) => set((s) => ({ ids: s.ids.includes(id) ? s.ids.filter((x) => x !== id) : [...s.ids, id] })) }), { name: "yyfs-favourites" }));
 /* eslint-disable @next/next/no-img-element */
 function Thumb({ n, onOpen, fav }: { n: FNode; onOpen: () => void; fav: boolean }) {
-  const url = useFileUrl(n.path);
-  return <button type="button" className="ph" onClick={onOpen} aria-label={baseName(n.path)}>{url && <img src={url} alt="" loading="lazy" draggable={false} />}{fav && <Heart size={15} fill="currentColor" />}</button>;
+  const ref = useRef<HTMLButtonElement>(null), url = useFileUrl(useNear(ref) ? n.path : null, 400);
+  return <button type="button" ref={ref} className="ph" onClick={onOpen} aria-label={baseName(n.path)}>{url && <img src={url} alt="" loading="lazy" draggable={false} />}{fav && <Heart size={15} fill="currentColor" />}</button>;
 }
 function Viewer({ list, at, setAt, close }: { list: FNode[]; at: string; setAt: (id: string) => void; close: () => void }) {
-  const i = Math.max(0, list.findIndex((n) => n.id === at)), n = list[i], url = useFileUrl(n?.path), focused = useFocused(), fav = useFav(), { mobile } = useWin();
+  const i = Math.max(0, list.findIndex((n) => n.id === at)), n = list[i], focused = useFocused(), fav = useFav(), { mobile } = useWin();
+  // From the NAS comes a smaller version; the original only when asked for.
+  const canSmall = isRemote() && !!n && !["svg", "gif"].includes(ext(n.path)), [full, setFull] = useState<string | null>(null), isFull = full === n?.id;
+  const small = useFileUrl(n?.path, 2048), orig = useFileUrl(canSmall && isFull ? n?.path : null), url = (isFull && orig) || small;
   const [info, setInfo] = useState(false), [zoom, setZoom] = useState(1), [dx, setDx] = useState(0), g = useRef<[number, number] | null>(null);
   const go = (d: number) => { const t = list[i + d]; if (t) { setAt(t.id); setZoom(1); } };
   useEffect(() => {
@@ -30,6 +34,7 @@ function Viewer({ list, at, setAt, close }: { list: FNode[]; at: string; setAt: 
         <div className="bar-title"><strong className="truncate">{baseName(n.path).replace(/\.\w+$/, "")}</strong><small>{new Date(n.mtime).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</small></div>
         <div className="tools">
           {!mobile && <><TB label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom(Math.max(1, zoom / 1.4))}><Minus size={18} /></TB><TB label="Zoom in" onClick={() => setZoom(Math.min(5, zoom * 1.4))}><Plus size={18} /></TB></>}
+          {canSmall && <Btn className="orig" disabled={isFull} onClick={() => setFull(n.id)}>{!isFull ? `Original (${fmtSize(n.size)})` : orig ? "Original" : "Loading…"}</Btn>}
           <TB label="Favorite" active={fav.ids.includes(n.id)} onClick={() => fav.toggle(n.id)}><Heart size={18} fill={fav.ids.includes(n.id) ? "currentColor" : "none"} /></TB>
           <TB label="Info" active={info} onClick={() => setInfo(!info)}><Info size={18} /></TB><TB label="Download" onClick={() => void download(n.path)}><Download size={18} /></TB>
           <TB label="Move to Trash" onClick={() => { const next = list[i + 1] ?? list[i - 1]; const e = trash(n.path); if (e) return toast(e); if (next) setAt(next.id); else close(); }}><Trash2 size={18} /></TB>
@@ -45,7 +50,7 @@ function Viewer({ list, at, setAt, close }: { list: FNode[]; at: string; setAt: 
   );
 }
 function StripImg({ n, on, go }: { n: FNode; on: boolean; go: () => void }) {
-  const url = useFileUrl(n.path), ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLButtonElement>(null), url = useFileUrl(useNear(ref) ? n.path : null, 400);
   useEffect(() => { const e = ref.current, p = e?.parentElement; if (on && e && p) p.scrollTo({ left: e.offsetLeft - p.clientWidth / 2 + 20, behavior: "smooth" }); }, [on]);
   return <button type="button" ref={ref} className={cx(on && "on")} onClick={go} aria-label={baseName(n.path)} aria-current={on}>{url && <img src={url} alt="" loading="lazy" />}</button>;
 }

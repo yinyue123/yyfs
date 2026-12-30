@@ -4,10 +4,13 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# The terminal is a shell of this user, and files belong to them. Never root: yyfsd then gives no terminal.
+User=CHANGE_ME
+StateDirectory=yyfs
+StateDirectoryMode=0700
 ExecStart=/usr/local/bin/yyfsd
 Restart=always
 RestartSec=2
-PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target

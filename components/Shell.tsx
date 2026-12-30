@@ -1,20 +1,27 @@
 "use client";
 import { useEffect, type CSSProperties } from "react";
 import { chooseUpload, importFiles, initFs, mkdir, uniquePath, useFs } from "@/lib/fs";
+import { isRemote, probe, useNas } from "@/lib/nas";
 import { showMenu, toast, useApplyTheme, useSettings, useViewport, useWM } from "@/lib/store";
 import { Launchpad, MenuBar } from "./desktop";
 import { Dock } from "./dock";
+import { Transfers } from "./Connection";
 import { ContextMenu, ControlCenter, FilePicker, Spotlight } from "./overlays";
 import { FloatingBall, HomeBar, HomeScreen, StatusBar, Switcher } from "./phone";
 import Setup from "./Setup";
+import SignIn from "./SignIn";
 import { RemoveDialog } from "./software";
 import { cx } from "./ui";
 import { WindowFrame } from "./window";
 
 export default function Shell() {
   const v = useViewport(), wm = useWM(), dark = useApplyTheme(), ready = useFs((s) => s.ready);
-  const setup = useSettings((s) => s.setup), wallpaper = useSettings((s) => s.wallpaper);
-  useEffect(() => { void initFs(); }, []);
+  const phase = useNas((s) => s.phase), user = useNas((s) => s.user), remote = isRemote();
+  // The assistant sets up the sample server; a real one is set up on the NAS itself.
+  const asked = useSettings((s) => s.setup), setup = remote ? "done" : asked, wallpaper = useSettings((s) => s.wallpaper);
+  useEffect(() => { void probe(); }, []);
+  useEffect(() => { if (phase === "demo" || phase === "online") void initFs(); }, [phase]);
+  useEffect(() => { if (remote && user) useSettings.getState().set({ user }); }, [remote, user]);
   // Keep state sensible when the layout flips between desktop and phone.
   useEffect(() => {
     const s = useWM.getState();
@@ -22,7 +29,7 @@ export default function Shell() {
   }, [v.mobile]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (useSettings.getState().setup !== "done") return;
+      if (useSettings.getState().setup !== "done" && !isRemote()) return;
       const s = useWM.getState();
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === "KeyK") { e.preventDefault(); useWM.setState({ spotlight: !s.spotlight }); }
       if (e.key === "F3") { e.preventDefault(); if (viewportMobile()) s.switcher(); else useWM.setState({ expose: !s.expose && s.wins.some((w) => !w.min) }); }
@@ -33,6 +40,8 @@ export default function Shell() {
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
   }, []);
+  if (phase === "probing") return null;
+  if (remote && (!ready || phase === "login")) return <SignIn phone={v.mobile} />;
   if (!ready) return null;
 
   const m = v.mobile, inApp = m && wm.view === "app";
@@ -65,6 +74,7 @@ export default function Shell() {
       <FilePicker />
       <RemoveDialog />
       <ContextMenu />
+      {remote && <Transfers />}
       {wm.toast && <div className="toast" role="status" key={wm.toast.id}>{wm.toast.text}</div>}
     </div>
     {setup !== "done" && <Setup phone={m} />}

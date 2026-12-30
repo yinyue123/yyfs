@@ -20,7 +20,7 @@ function Lazy({ root, h, w, children, page, onSeen }: { root: React.RefObject<HT
   return <div ref={ref} data-page={page} className="pdf-page" style={{ minHeight: h, width: w }}>{near && children}</div>;
 }
 export default function Preview() {
-  const { args, setArgs, setTitle, compact } = useWin(), path = args.path, node = useFs((s) => (path ? s.nodes[path] : undefined)), url = useFileUrl(path), pdf = !!node && kindOf(node) === "pdf";
+  const { args, setArgs, setTitle, compact } = useWin(), path = args.path, node = useFs((s) => (path ? s.nodes[path] : undefined)), pdf = !!node && kindOf(node) === "pdf", url = useFileUrl(path, pdf ? undefined : 2048);
   const [pages, setPages] = useState(0), [ratio, setRatio] = useState(1.414), [zoom, setZoom] = useState(1), [cur, setCur] = useState(1), [side, setSide] = useState(true), [w, setW] = useState(600);
   const scroll = useRef<HTMLDivElement>(null), thumbs = useRef<HTMLDivElement>(null);
   useEffect(() => { setTitle(path ? baseName(path) : "Preview"); setPages(0); setCur(1); setZoom(1); }, [path, setTitle]);

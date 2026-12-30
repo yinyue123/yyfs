@@ -1,12 +1,13 @@
 "use client";
 /**
- * File layer. Everything the apps know about storage goes through this module, so the
- * browser-side implementation (IndexedDB plus bundled samples) can be swapped for the
- * NAS HTTP API without touching the apps.
+ * File layer. Everything the apps know about storage goes through this module. With a NAS
+ * (nas.ts) it works on the real files; changes show at once and are taken back if the NAS
+ * refuses them. Without one it keeps sample files in the browser (IndexedDB).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { create } from "zustand";
 import { del, get as idbGet, set as idbSet } from "idb-keyval";
+import { call, isRemote, nasEvents, NasError, readNas, readTree, startWorker, streamUrl, writeNas, type NasNode } from "./nas";
 
 export type FNode = {
   id: string;
@@ -106,6 +107,7 @@ export const useFs = create<FsState>(() => ({ nodes: {}, ready: false }));
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const commit = (nodes: Record<string, FNode>) => {
   useFs.setState({ nodes });
+  if (isRemote()) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => void idbSet("nodes", useFs.getState().nodes).catch(() => {}), 150);
 };
@@ -118,18 +120,29 @@ let started = false;
 export async function initFs() {
   if (started) return;
   started = true;
+  if (isRemote()) return initRemote();
   const saved = await idbGet<Record<string, FNode>>("nodes").catch(() => undefined);
   useFs.setState({ nodes: saved ?? seed(), ready: true });
 }
 
-export const listDir = (n: Record<string, FNode>, dir: string) =>
-  Object.values(n).filter((f) => f.path !== dir && dirName(f.path) === dir)
-    .sort((a, b) => Number(b.dir) - Number(a.dir) || baseName(a.path).localeCompare(baseName(b.path), undefined, { numeric: true }));
+/** Contents by folder, worked out once for each state of the tree. */
+const byDir = new WeakMap<Record<string, FNode>, Map<string, FNode[]>>();
+const names = new Intl.Collator(undefined, { numeric: true });
+export function listDir(n: Record<string, FNode>, dir: string) {
+  let m = byDir.get(n);
+  if (!m) {
+    m = new Map();
+    for (const f of Object.values(n)) { if (f.path === "/") continue; const d = dirName(f.path), l = m.get(d); if (l) l.push(f); else m.set(d, [f]); }
+    byDir.set(n, m);
+  }
+  return [...(m.get(dir) ?? [])].sort((a, b) => Number(b.dir) - Number(a.dir) || names.compare(baseName(a.path), baseName(b.path)));
+}
 export const visible = (f: FNode) => !f.path.startsWith("/.");
 
 export async function readBlob(path: string): Promise<Blob> {
   const n = nodes()[path];
   if (!n || n.dir) throw new Error(`${baseName(path)} could not be found.`);
+  if (isRemote()) return readRemote(n);
   if (n.text !== undefined) return new Blob([n.text], { type: mimeOf(path) });
   if (n.src) {
     const r = await fetch(n.src);
@@ -141,8 +154,9 @@ export async function readBlob(path: string): Promise<Blob> {
 export const readText = async (p: string) => (await readBlob(p)).text();
 export const readBytes = async (p: string) => new Uint8Array(await (await readBlob(p)).arrayBuffer());
 
-export async function writeFile(path: string, data: Blob | string | Uint8Array | ArrayBuffer) {
+export async function writeFile(path: string, data: Blob | string | Uint8Array | ArrayBuffer, mtime = Date.now()) {
   const blob = new Blob([data as BlobPart], { type: mimeOf(path) });
+  if (isRemote()) return writeRemote(path, blob, mtime);
   const old = nodes()[path];
   const id = old?.id ?? crypto.randomUUID?.() ?? String(Math.random());
   try { await idbSet(key(id), blob); mem.delete(id); } catch { mem.set(id, blob); }
@@ -157,6 +171,7 @@ export function uniquePath(dir: string, name: string) {
 }
 export function mkdir(path: string) {
   commit({ ...nodes(), [path]: { id: "d" + Math.random(), path, dir: true, size: 0, mtime: Date.now() } });
+  if (isRemote()) change("fs.mkdir", { path });
 }
 /** Moves or renames a node and everything below it. Returns an error message, or null. */
 export function move(from: string, to: string, extra: Partial<FNode> = {}): string | null {
@@ -171,6 +186,7 @@ export function move(from: string, to: string, extra: Partial<FNode> = {}): stri
     else out[p] = n;
   }
   commit(out);
+  if (isRemote()) { rekey(from, to); change("fs.move", { from, to, ...(extra.from ? { origin: extra.from } : {}) }); }
   moveListeners.forEach((l) => l(from, to));
   return null;
 }
@@ -187,18 +203,20 @@ export function restore(path: string) {
 export function removeForever(path: string) {
   const out: Record<string, FNode> = {};
   for (const [p, n] of Object.entries(nodes())) {
-    if (p === path || p.startsWith(path + "/")) { mem.delete(n.id); void del(key(n.id)).catch(() => {}); } else out[p] = n;
+    if (p === path || p.startsWith(path + "/")) { mem.delete(n.id); if (!isRemote()) void del(key(n.id)).catch(() => {}); } else out[p] = n;
   }
   commit(out);
+  if (isRemote()) change("fs.remove", { path });
 }
 export const emptyTrash = () => listDir(nodes(), TRASH).forEach((n) => removeForever(n.path));
 export async function duplicate(path: string) {
-  const e = ext(path), stem = baseName(path).slice(0, e ? -e.length - 1 : undefined);
-  await writeFile(uniquePath(dirName(path), `${stem} copy${e ? "." + e : ""}`), await readBlob(path));
+  const e = ext(path), stem = baseName(path).slice(0, e ? -e.length - 1 : undefined), to = uniquePath(dirName(path), `${stem} copy${e ? "." + e : ""}`);
+  if (isRemote()) return copyRemote(path, to);
+  await writeFile(to, await readBlob(path));
 }
 export async function importFiles(files: Iterable<File>, dir: string) {
   const out: string[] = [];
-  for (const f of files) { const p = uniquePath(dir, f.name.replace(/\//g, "-")); await writeFile(p, f); out.push(p); }
+  for (const f of files) { const p = uniquePath(dir, f.name.replace(/\//g, "-")); try { await writeFile(p, f, f.lastModified); out.push(p); } catch (e) { say(`${f.name}: ${(e as Error).message}`); } }
   return out;
 }
 export async function download(path: string) {
@@ -216,16 +234,134 @@ export function chooseUpload(dir: string, accept = ""): Promise<string[]> {
   });
 }
 
-/** URL usable in src attributes; object URLs are released when no longer needed. */
-export function useFileUrl(path?: string | null) {
+/* ---------- the NAS ---------- */
+/** Messages for the person, shown by the desktop. */
+export const notices = new Set<(text: string) => void>();
+const say = (t: string) => notices.forEach((l) => l(t));
+
+const fromNas = ([path, size, mtime, from]: NasNode, old?: FNode): FNode => ({ id: old?.id ?? "n:" + path, path, dir: size < 0, size: Math.max(0, size), mtime, ...(from ? { from } : {}) });
+/** The version of each file that was read or written here. An edit is based on it. */
+const seen = new Map<string, number>();
+/** Uploads that are not finished: the NAS's list does not have them yet. */
+const pending = new Map<string, FNode>();
+/** Contents used lately, so that saving a file does not download it again. */
+const cache = new Map<string, { mtime: number; blob: Blob }>();
+let cached = 0;
+function keep(path: string, mtime: number, blob: Blob) {
+  forget(path);
+  if (blob.size > 16e6) return;
+  cache.set(path, { mtime, blob }); cached += blob.size;
+  for (const p of cache.keys()) { if (cached <= 96e6) break; forget(p); }
+}
+function forget(path: string) { const c = cache.get(path); if (c) { cached -= c.blob.size; cache.delete(path); } }
+function rekey(from: string, to: string) {
+  for (const [p, t] of [...seen]) if (p === from || p.startsWith(from + "/")) { seen.delete(p); seen.set(to + p.slice(from.length), t); }
+  for (const p of [...cache.keys()]) if (p === from || p.startsWith(from + "/")) { const c = cache.get(p)!; forget(p); keep(to + p.slice(from.length), c.mtime, c.blob); }
+}
+
+/** Changes go to the NAS in the order they were made. */
+let order: Promise<unknown> = Promise.resolve();
+function change(t: string, d: Record<string, unknown>) {
+  // A file that is still on its way has to arrive first.
+  const at = (d.from ?? d.path) as string, busy = [...writing].filter(([p]) => p === at || p.startsWith(at + "/")).map(([, w]) => w.catch(() => {}));
+  order = Promise.all([order, ...busy]).then(() => call(t, d)).catch((e: Error) => { say(e.message); return reload().catch(() => {}); });
+}
+async function reload() {
+  const old = nodes(), out: Record<string, FNode> = {};
+  for (const n of await readTree()) out[n[0]] = fromNas(n, old[n[0]]);
+  for (const [p, n] of pending) out[p] = n;
+  useFs.setState({ nodes: out, ready: true });
+}
+async function initRemote() {
+  let first = true;
+  nasEvents.changed = (set, del, all) => {
+    if (all) return void reload().catch(() => {});
+    const out = { ...nodes() };
+    if (del.length) {
+      const gone = new Set(del);
+      for (const p of Object.keys(out)) for (let d = p; d !== "/"; d = dirName(d)) if (gone.has(d)) { if (!pending.has(p)) delete out[p]; break; }
+    }
+    for (const n of set) if (!pending.has(n[0])) out[n[0]] = fromNas(n, out[n[0]]);
+    useFs.setState({ nodes: out });
+  };
+  // Changes made while the line was down were not announced.
+  nasEvents.online = () => { if (!first) void reload().catch(() => {}); };
+  await startWorker();
+  await reload();
+  first = false;
+}
+async function readRemote(n: FNode) {
+  const c = cache.get(n.path);
+  if (c && c.mtime === n.mtime) { cache.delete(n.path); cache.set(n.path, c); seen.set(n.path, c.mtime); return c.blob; }
+  if (pending.has(n.path)) await writing.get(n.path)?.catch(() => {});
+  const r = await readNas(n.path), blob = new Blob(r.parts, { type: mimeOf(n.path) });
+  seen.set(n.path, r.mtime);
+  keep(n.path, r.mtime, blob);
+  return blob;
+}
+const writing = new Map<string, Promise<void>>();
+function writeRemote(path: string, blob: Blob, mtime: number) {
+  const isNew = !nodes()[path];
+  if (isNew) { const n = { id: crypto.randomUUID(), path, dir: false, size: blob.size, mtime }; pending.set(path, n); commit({ ...nodes(), [path]: n }); }
+  const job = Promise.all([order, writing.get(path)?.catch(() => {})]).then(async () => {
+    const base = isNew ? 0 : seen.get(path) ?? nodes()[path]?.mtime;
+    try {
+      const n = await writeNas(path, blob, mtime, base), old = nodes()[path], out = { ...nodes() };
+      pending.delete(path);
+      if (n[0] !== path) {
+        // Someone else changed it. What is open here goes on as the second copy.
+        out[n[0]] = { ...fromNas(n, old), path: n[0] };
+        if (old) out[path] = { ...old, id: "n:" + path + ":" + n[2] };
+        seen.delete(path); forget(path);
+        say(`${baseName(path)} was also changed somewhere else. Your version is saved as “${baseName(n[0])}”.`);
+      } else out[path] = fromNas(n, old);
+      seen.set(n[0], n[2]); keep(n[0], n[2], blob);
+      commit(out);
+      if (n[0] !== path) { moveListeners.forEach((l) => l(path, n[0])); void reload().catch(() => {}); }
+    } catch (e) {
+      if (pending.delete(path)) { const out = { ...nodes() }; delete out[path]; commit(out); }
+      throw e;
+    }
+  });
+  writing.set(path, job);
+  const done = () => { if (writing.get(path) === job) writing.delete(path); };
+  job.then(done, done);
+  return job;
+}
+async function copyRemote(from: string, to: string) {
+  try { await order; await call("fs.copy", { from, to }); } catch (e) { say((e as Error).message); }
+}
+
+/** URL usable in src attributes; object URLs are released when no longer needed.
+ *  size: a preview of about that many pixels is enough, for photos and movies on the NAS. */
+export function useFileUrl(path?: string | null, size?: number) {
   const n = useFs((s) => (path ? s.nodes[path] : undefined));
   const [url, setUrl] = useState<string>();
   const id = n?.id, src = n?.src, mtime = n?.mtime;
   useEffect(() => {
     if (!path || !id || src) return;
+    const kind = kindOf({ path, dir: false }), stop = new AbortController();
+    if (isRemote() && !size && (kind === "video" || kind === "audio")) {
+      const s = streamUrl(path, mtime ?? 0, mimeOf(path));
+      if (s) { setUrl(s); return () => setUrl(undefined); }
+    }
     let u: string | undefined, dead = false;
-    readBlob(path).then((b) => { if (!dead) setUrl((u = URL.createObjectURL(b))); }).catch(() => {});
-    return () => { dead = true; if (u) URL.revokeObjectURL(u); setUrl(undefined); };
-  }, [path, id, src, mtime]);
+    // Animations and drawings are shown as they are.
+    const small = isRemote() && size && (kind === "video" || (kind === "image" && !["svg", "gif"].includes(ext(path))));
+    const get = small ? readNas(path, { preview: size, signal: stop.signal }).then((r) => new Blob(r.parts, { type: "image/jpeg" })).catch((e) => { if (e instanceof NasError && kind === "image" && (nodes()[path]?.size ?? 0) < 4e6) return readBlob(path); throw e; }) : readBlob(path);
+    get.then((b) => { if (!dead) setUrl((u = URL.createObjectURL(b))); }).catch(() => {});
+    return () => { dead = true; stop.abort(); if (u) URL.revokeObjectURL(u); setUrl(undefined); };
+  }, [path, id, src, mtime, size]);
   return src ?? url;
+}
+/** Whether an element is on or near the screen: a library of thousands loads only what is looked at. */
+export function useNear(ref: RefObject<Element | null>) {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!ref.current) return;
+    const o = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "300px" });
+    o.observe(ref.current);
+    return () => o.disconnect();
+  }, [ref]);
+  return near;
 }

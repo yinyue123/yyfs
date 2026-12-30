@@ -544,6 +544,9 @@ static void resolved(void *ud, const struct sockaddr_storage *a)
     int one = 1, sz = 1024 * 1024;
     if (t->transport == TURNC_UDP) {
         setsockopt(t->fd, SOL_SOCKET, SO_RCVBUF, &sz, sizeof sz);
+#ifdef SO_RCVBUFFORCE /* past net.core.rmem_max, if allowed */
+        setsockopt(t->fd, SOL_SOCKET, SO_RCVBUFFORCE, &sz, sizeof sz);
+#endif
         setsockopt(t->fd, SOL_SOCKET, SO_SNDBUF, &sz, sizeof sz);
     } else {
         setsockopt(t->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);

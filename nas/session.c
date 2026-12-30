@@ -3,7 +3,8 @@
  *
  *   ctrl   JSON {"t", "id", "d"}, opened by the NAS
  *          hello (NAS -> client), ping -> ack, info -> ack, speed {bytes} -> ack, then data on bulk
- *   bulk   opened by the client for speed tests */
+ *   bulk   opened by the client for speed tests
+ *   files, term   opened by the client: see files.c and term.c */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,21 +13,26 @@
 #include "nas.h"
 #include "peer.h"
 #include "rd.h"
+#include "session.h"
 #include "wsc.h"
 
 #define MAX_SESSIONS 32
 #define SPEED_MAX (4e9)
 #define SPEED_CHUNK 16384
 
-typedef struct session {
-    char sid[32], user[64];
-    peer_t *peer;
-    double speed_left;
-    struct session *next;
-} session_t;
-
 static session_t *sessions;
 static int nsessions;
+static unsigned last_serial;
+
+session_t *session_first(void) { return sessions; }
+
+session_t *session_by_serial(unsigned serial)
+{
+    for (session_t *s = sessions; s; s = s->next)
+        if (s->serial == serial)
+            return s;
+    return NULL;
+}
 
 static session_t *find(const char *sid)
 {
@@ -50,11 +56,15 @@ static void drop(session_t *s, const char *reason, int tell_hub)
         wsc_send(m);
     }
     LOGI("session %s (%s) ended: %s", s->sid, s->user, reason);
+    files_drop(s);
+    term_drop(s);
     peer_free(s->peer);
     free(s);
 }
 
-static void send_ctrl(session_t *s, cJSON *m)
+void session_error(session_t *s, long id, const char *code, const char *text) { session_ctrl(s, msg_error(id, code, text)); }
+
+void session_ctrl(session_t *s, cJSON *m)
 {
     char *t = msg_print(m);
     cJSON_Delete(m);
@@ -102,7 +112,7 @@ static void on_path(void *ud)
         return;
     cJSON *m = msg_new("path", 0, NULL);
     cJSON_ReplaceItemInObjectCaseSensitive(m, "d", path_json(s));
-    send_ctrl(s, m);
+    session_ctrl(s, m);
 }
 
 static void on_open(void *ud, const char *label)
@@ -112,13 +122,14 @@ static void on_open(void *ud, const char *label)
         return;
     cJSON *m = msg_new("hello", 0, NULL);
     cJSON_AddStringToObject(msg_d(m), "version", RD_VERSION);
-    send_ctrl(s, m);
+    session_ctrl(s, m);
 }
 
-static void pump(void *ud)
+void session_pump(session_t *s)
 {
     static uint8_t chunk[SPEED_CHUNK];
-    session_t *s = ud;
+    while (peer_buffered(s->peer) < PEER_BULK_LIMIT && files_pump(s))
+        ;
     while (s->speed_left > 0 && peer_buffered(s->peer) < PEER_BULK_LIMIT) {
         size_t n = (size_t)RD_MIN(s->speed_left, (double)sizeof chunk);
         if (peer_send(s->peer, "bulk", 1, chunk, n) < 0) {
@@ -129,27 +140,40 @@ static void pump(void *ud)
     }
 }
 
+static void on_writable(void *ud)
+{
+    term_resume(ud);
+    session_pump(ud);
+}
+
 static void on_message(void *ud, const char *label, int binary, const uint8_t *d, size_t n)
 {
     session_t *s = ud;
-    if (strcmp(label, "ctrl") || binary)
+    if (binary) {
+        if (!strcmp(label, "files"))
+            files_data(s, d, n);
+        else if (!strcmp(label, "term"))
+            term_data(s, d, n);
+        return;
+    }
+    if (strcmp(label, "ctrl"))
         return;
     cJSON *m = cJSON_ParseWithLength((const char *)d, n);
     const char *t = msg_type(m);
     long id = msg_id(m);
     if (!cJSON_IsObject(m)) {
-        send_ctrl(s, msg_error(0, "bad_request", "expected a JSON object"));
+        session_ctrl(s, msg_error(0, "bad_request", "expected a JSON object"));
     } else if (!strcmp(t, "ping")) {
-        send_ctrl(s, msg_ack(id, NULL));
+        session_ctrl(s, msg_ack(id, NULL));
     } else if (!strcmp(t, "info")) {
-        send_ctrl(s, msg_ack(id, path_json(s)));
+        session_ctrl(s, msg_ack(id, path_json(s)));
     } else if (!strcmp(t, "speed")) {
         double b = msg_num(msg_d(m), "bytes", 0);
         s->speed_left = b > 0 ? RD_MIN(b, SPEED_MAX) : 0;
-        send_ctrl(s, msg_ack(id, NULL));
-        pump(s);
-    } else {
-        send_ctrl(s, msg_error(id, "unsupported", t));
+        session_ctrl(s, msg_ack(id, NULL));
+        session_pump(s);
+    } else if (!files_request(s, t, id, msg_d(m)) && !term_request(s, t, id, msg_d(m))) {
+        session_ctrl(s, msg_error(id, "unsupported", t));
     }
     cJSON_Delete(m);
 }
@@ -170,13 +194,14 @@ void session_hub_message(cJSON *m)
             return;
         }
         s = calloc(1, sizeof *s);
+        s->serial = ++last_serial;
         snprintf(s->sid, sizeof s->sid, "%s", sid);
         snprintf(s->user, sizeof s->user, "%s", msg_str(d, "user", "?"));
         s->next = sessions;
         sessions = s;
         nsessions++;
         s->peer = peer_new(N.loop, 1, ice, relay_only, N.ca_file,
-                           (peer_cb_t){ on_signal, on_state, on_path, on_open, on_message, pump }, s);
+                           (peer_cb_t){ on_signal, on_state, on_path, on_open, on_message, on_writable }, s);
     } else if (!s) {
         return;
     } else if (!strcmp(t, "signal")) {

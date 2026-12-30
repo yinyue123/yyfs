@@ -1,7 +1,7 @@
 "use client";
 import { ArrowLeft, ArrowRight, Clock, Clapperboard, Download, Ellipsis, FileText, FolderCode, FolderPlus, HardDrive, Image as Img, LayoutGrid, List, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { baseName, chooseUpload, dirName, download, duplicate, emptyTrash, ext, fmtDate, fmtSize, importFiles, join, kindOf, KIND_LABEL, listDir, mkdir, move, PROTECTED, removeForever, restore, trash, TRASH, uniquePath, useFileUrl, useFs, visible, type FNode } from "@/lib/fs";
+import { baseName, chooseUpload, dirName, download, duplicate, emptyTrash, ext, fmtDate, fmtSize, importFiles, join, kindOf, KIND_LABEL, listDir, mkdir, move, PROTECTED, removeForever, restore, trash, TRASH, uniquePath, useFileUrl, useNear, useFs, visible, type FNode } from "@/lib/fs";
 import { openPath } from "@/lib/open";
 import { showMenu, toast, usePool, useWin, useWM, type MenuItem } from "@/lib/store";
 import { FileIcon } from "@/components/icons";
@@ -12,14 +12,14 @@ const labelOf = (p: string) => PLACES.find((x) => x[0] === p)?.[1] ?? baseName(p
 const say = (err: string | null) => { if (err) toast(err); };
 
 function Item({ n, grid, selected, renaming, onSelect, onOpen, onMenu, onRename, touch, showDir, dropOk }: { n: FNode; grid: boolean; selected: boolean; renaming: boolean; onSelect: (add: boolean) => void; onOpen: () => void; onMenu: (e: { clientX: number; clientY: number }) => void; onRename: (v: string | null) => void; touch: boolean; showDir: boolean; dropOk: boolean }) {
-  const url = useFileUrl(kindOf(n) === "image" ? n.path : null), press = useLongPress(onMenu), [over, setOver] = useState(false), done = useRef(false);
+  const box = useRef<HTMLDivElement>(null), near = useNear(box), url = useFileUrl(near && kindOf(n) === "image" ? n.path : null, 400), press = useLongPress(onMenu), [over, setOver] = useState(false), done = useRef(false);
   const name = baseName(n.path), kids = useFs((s) => (n.dir ? listDir(s.nodes, n.path).length : 0));
   const label = renaming ? (
     <input className="rename" autoFocus defaultValue={name} aria-label="New name" onFocus={(e) => { done.current = false; const x = ext(name); e.target.setSelectionRange(0, name.length - (x && !n.dir ? x.length + 1 : 0)); }} onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { done.current = true; onRename(null); } }} onBlur={(e) => !done.current && onRename(e.target.value)} />
   ) : <span className="fname">{name}</span>;
   return (
-    <div role="option" aria-selected={selected} aria-label={name} tabIndex={0} data-item className={cx(grid ? "f-tile" : "f-row", selected && "on", over && "over")} draggable={!renaming && !touch}
+    <div ref={box} role="option" aria-selected={selected} aria-label={name} tabIndex={0} data-item className={cx(grid ? "f-tile" : "f-row", selected && "on", over && "over")} draggable={!renaming && !touch}
       onClick={(e) => (touch ? onOpen() : onSelect(e.metaKey || e.ctrlKey || e.shiftKey))} onDoubleClick={() => !touch && !renaming && onOpen()} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) onOpen(); }} onFocus={(e) => e.target === e.currentTarget && e.target.matches(":focus-visible") && !selected && onSelect(false)}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onMenu(e); }} {...press}
       onDragStart={(e) => { if (!selected) onSelect(false); e.dataTransfer.setData("yyfs/path", n.path); }}
@@ -78,7 +78,7 @@ export default function Files() {
   return (
     <AppShell sideTitle={up ? labelOf(up) : "Files"} title={q ? "Search results" : labelOf(cwd)} detail={detail} onBack={() => (up ? go(up) : setDetail(false))}
       sidebar={<>{PLACES.map(([p, l, I]) => <Row key={p} icon={<I size={17} />} active={!compact && cwd === p} onClick={() => go(p)}>{l}</Row>)}
-        <button type="button" className="side-sto" onClick={() => useWM.getState().open("settings", { section: "storage" })}><i className="meter"><i style={{ width: (POOL.used / POOL.total) * 100 + "%" }} /></i><small>{fmtSize(POOL.total - POOL.used)} available</small></button></>}
+        <button type="button" className="side-sto" onClick={() => useWM.getState().open("settings", { section: "storage" })}><i className="meter"><i style={{ width: (POOL.used / (POOL.total || 1)) * 100 + "%" }} /></i><small>{fmtSize(POOL.total - POOL.used)} available</small></button></>}
       tools={<>
         {!compact && <><TB label="Back" disabled={hist.i === 0} onClick={() => step(-1)}><ArrowLeft size={18} /></TB><TB label="Forward" disabled={hist.i >= hist.list.length - 1} onClick={() => step(1)}><ArrowRight size={18} /></TB>
           <Segmented label="View" value={grid ? "g" : "l"} onChange={(v) => setGrid(v === "g")} options={[["g", <LayoutGrid key="g" size={15} />, "Icons"], ["l", <List key="l" size={15} />, "List"]]} /></>}

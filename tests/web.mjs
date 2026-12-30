@@ -1,0 +1,234 @@
+// The web client in Chrome against a real hub and NAS.  node tests/web.mjs [build-dir] [screenshot-dir]
+// Needs `bun run build:hub`, Chrome, root (the NAS runs as "nobody"), and ffmpeg ($FFMPEG or on PATH) for previews.
+import { spawn, spawnSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+import sharp from "sharp";
+
+const root = path.resolve(import.meta.dirname, ".."), shots = process.argv[3];
+const dir = fs.mkdtempSync(path.join(tmpdir(), "yyfs-web-")), f = (n) => path.join(dir, n), base = "http://localhost:18090";
+fs.chmodSync(dir, 0o755);
+for (const b of ["yyfs-hub", "yyfsd"]) fs.copyFileSync(path.join(root, process.argv[2] ?? "build", b), f(b));
+if (process.env.FFMPEG) { fs.copyFileSync(process.env.FFMPEG, f("ffmpeg")); fs.chmodSync(f("ffmpeg"), 0o755); }
+const procs = [];
+let passed = 0, failed = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(detail).slice(0, 1500)}`); };
+const until = async (what, fn, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { const v = await fn(); if (v) return v; } throw new Error("timed out waiting for " + what); };
+const soon = (fn, ms) => until("", fn, ms).catch(() => false);
+const NOBODY = ["setpriv", ["--reuid=65534", "--regid=65534", "--clear-groups"]];
+const start = (cmd, args) => { const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] }); p.log = ""; p.stdout.on("data", (d) => (p.log += d)); p.stderr.on("data", (d) => (p.log += d)); p.on("exit", (c, s) => { p.code = c ?? s; }); procs.push(p); return p; };
+const startNas = () => start(NOBODY[0], [...NOBODY[1], f("yyfsd"), "-c", f("nas.ini"), "-v"]);
+const totp = (secret) => {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join(""), key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2))), m = Buffer.alloc(8);
+  m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac("sha1", key).update(m).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+};
+const own = (p) => spawnSync("chown", ["-R", "65534:65534", p]);
+
+// Runs in a page without the app: speaks the protocol directly, with input the app would never send.
+async function raw(script) {
+  const ws = new WebSocket(location.origin.replace("http", "ws") + "/ws/client"), out = [];
+  let pc, sid, n = 10; const calls = new Map(), data = new Map(), events = [];
+  const send = (t, d, s, id) => ws.send(JSON.stringify({ t, id, sid: s, d }));
+  const { ctrl, files } = await new Promise((done) => {
+    let chain = Promise.resolve();
+    ws.onmessage = (e) => { chain = chain.then(async () => {
+      const m = JSON.parse(e.data);
+      if (m.t === "devices") send("session.request", { device: m.d.devices[0].id }, undefined, 1);
+      else if (m.t === "ack") sid = m.d.sid;
+      else if (m.t === "session.ice") {
+        pc = new RTCPeerConnection({ iceServers: m.d.ice_servers });
+        pc.onicecandidate = (x) => x.candidate && send("signal", { type: "candidate", ...x.candidate.toJSON() }, sid);
+        pc.ondatachannel = (x) => { const c = x.channel, fl = pc.createDataChannel("files"); fl.binaryType = "arraybuffer";
+          c.onmessage = (y) => { const r = JSON.parse(y.data); if (r.id && calls.has(r.id)) { calls.get(r.id)(r); calls.delete(r.id); } else events.push(r); };
+          fl.onmessage = (y) => { const i = new DataView(y.data).getUint32(0); data.set(i, (data.get(i) ?? 0) + y.data.byteLength - 4); };
+          fl.onopen = () => done({ ctrl: c, files: fl }); };
+      } else if (m.t === "signal" && m.d.type === "offer") { await pc.setRemoteDescription(m.d); await pc.setLocalDescription(); send("signal", { type: "answer", sdp: pc.localDescription.sdp }, sid); }
+      else if (m.t === "signal") await pc.addIceCandidate({ candidate: m.d.candidate, sdpMid: m.d.sdpMid, sdpMLineIndex: m.d.sdpMLineIndex, usernameFragment: m.d.usernameFragment });
+    }); };
+  });
+  const call = (t, d) => new Promise((r) => { const id = n++; calls.set(id, (m) => r({ ...m, id })); ctrl.send(JSON.stringify({ t, id, d })); });
+  const event = async (id) => { for (let i = 0; i < 100; i++) { const e = events.find((x) => x.d.id === id); if (e) return e; await new Promise((r) => setTimeout(r, 30)); } return null; };
+  const put = async (p, text, extra = {}, say = text.length) => { const a = await call("fs.write", { path: p, bytes: say, ...extra }); if (a.t !== "ack") return a; const b = new TextEncoder().encode(text), m = new Uint8Array(b.length + 4); new DataView(m.buffer).setUint32(0, a.id); m.set(b, 4); if (b.length) files.send(m); return event(a.id); };
+  for (const [name, ...a] of script) out.push(name === "put" ? await put(...a) : name === "junk" ? (ctrl.send(a[0]), 0) : name === "bin" ? (files.send(new Uint8Array(a[0])), 0) : await call(name, ...a));
+  pc.close(); ws.close();
+  return out;
+}
+
+async function main() {
+  fs.writeFileSync(f("hub.ini"), `[server]\nhost = localhost\nstate_dir = ${f("hub")}\n[http]\nlisten = 127.0.0.1:18090\nweb_root = ${path.join(root, "out")}\n[turn]\nlisten = 0.0.0.0:13490\npublic_ip = 127.0.0.1\nallow_private_peers = yes\n`);
+  const add = spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n", encoding: "utf8" }), secret = /^ {2}([A-Z2-7]{32})$/m.exec(add.stdout)[1];
+  fs.mkdirSync(f("nas")); fs.mkdirSync(f("files"));
+  fs.writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[files]\nroot = ${f("files")}\n[terminal]\nshell = /bin/bash\n${process.env.FFMPEG ? `[media]\nffmpeg = ${f("ffmpeg")}\n` : ""}`);
+  const disk = f("files/anna"), D = (p) => path.join(disk, p), has = (p) => fs.existsSync(D(p)), text = (p) => (has(p) ? fs.readFileSync(D(p), "utf8") : null);
+  let nas, hub = start(f("yyfs-hub"), ["-c", f("hub.ini"), "-v"]);
+  await until("the hub", () => /yyfs-hub .*NAS/.test(hub.log));
+
+  const browser = await puppeteer.launch({ executablePath: spawnSync("which", ["google-chrome"], { encoding: "utf8" }).stdout.trim(), args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"], defaultViewport: { width: 1360, height: 850 } });
+  try {
+    const page = await browser.newPage(), errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    const shot = async (n) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, n + ".png") }); } };
+    try {
+    const see = (t, ms = 15000) => page.waitForFunction((x) => document.body.innerText.includes(x), { timeout: ms }, t).then(() => true, () => false);
+    const click = async (sel) => { const e = await page.waitForSelector(sel, { timeout: 8000, visible: true }); await e.evaluate((x) => x.click()); };
+    const label = (l) => click(`[aria-label="${l}"]`);
+    const dock = (l) => click(`.dock [aria-label="${l}"], .dock [title="${l}"]`);
+    const byText = (t, sel = "button") => page.waitForFunction((x, s) => { const e = [...document.querySelectorAll(s)].find((b) => b.textContent.trim().startsWith(x) && b.offsetParent && !b.closest("[inert]")); if (e) e.click(); return !!e; }, { timeout: 8000 }, t, sel);
+    await page.goto(base);
+    // --- sign in, pair
+    check("asks to sign in", await see("Sign in"));
+    await shot("1-signin");
+    const inputs = await page.$$(".signin input");
+    for (const [i, v] of [[0, "anna"], [1, "a wrong password"], [2, "123456"]]) await inputs[i].type(v);
+    await page.keyboard.press("Enter");
+    check("says when the login is wrong", await page.waitForSelector(".su-err", { timeout: 5000 }).then(() => true, () => false));
+    await inputs[1].type("a long password"); await inputs[2].type(totp(secret));
+    await page.keyboard.press("Enter");
+    const cmd = await until("the pairing command", () => page.$eval(".signin-cmd", (e) => (e.textContent.startsWith("yyfsd") ? e.textContent : ""), ).catch(() => ""));
+    await shot("2-pair");
+    const pair = spawnSync(f("yyfsd"), ["-c", f("nas.ini"), ...cmd.split(" ").slice(1)], { encoding: "utf8" });
+    check("pairs with the command on the screen", pair.status === 0, pair.stdout + pair.stderr);
+    for (const p of ["nas.ini", "nas", "files"]) own(f(p));
+    nas = startNas();
+    check("goes on to the desktop by itself", await page.waitForSelector(".menubar", { timeout: 20000 }).then(() => true, () => false), nas.log);
+    check("shows a direct connection", await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 5000 }).then(() => true, () => false));
+
+    // --- files change on the NAS and show up here
+    await page.evaluate(() => { window.__n = 0; });
+    const jpg = await sharp(randomBytes(1500 * 1000 * 3), { raw: { width: 1500, height: 1000, channels: 3 } }).resize(4000, 2667).jpeg({ quality: 92 }).withExif({ IFD0: { Copyright: "x" } }).toBuffer();
+    fs.writeFileSync(D("Photos/Mountain.jpg"), jpg);
+    fs.mkdirSync(D("Photos/Trip")); for (let i = 0; i < 40; i++) fs.writeFileSync(D(`Photos/Trip/p${i}.jpg`), await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: i * 6, g: 120, b: 200 - i * 4 } } }).jpeg().toBuffer());
+    fs.writeFileSync(D("Documents/Plan.txt"), "first line\n");
+    fs.copyFileSync(path.join(root, "public/samples/movies/tidal.mp4"), D("Movies/Tidal.mp4"));
+    own(disk);
+    await dock("Files"); await byText("Documents", ".side-row");
+    check("a file made on the NAS appears", await see("Plan.txt"));
+    await label("New folder"); await page.waitForSelector("input.rename"); await page.keyboard.type("Ideas"); await page.keyboard.press("Enter");
+    check("makes and renames a folder", await soon(() => has("Documents/Ideas") && !has("Documents/New Folder")));
+    const big = randomBytes(150e6); fs.writeFileSync(f("big.bin"), big); fs.writeFileSync(f("note.md"), "# hi\n"); fs.utimesSync(f("note.md"), 1.6e9, 1.6e9);
+    const [chooser] = await Promise.all([page.waitForFileChooser(), label("Upload")]);
+    await chooser.accept([f("big.bin"), f("note.md")]);
+    await soon(() => page.$(".xfers .meter"), 3000).then((x) => check("shows upload progress", x));
+    await shot("3-upload");
+    check("uploads arrive complete, with their date", await soon(() => has("Documents/note.md") && has("Documents/big.bin") && fs.readFileSync(D("Documents/big.bin")).equals(big) && Math.abs(fs.statSync(D("Documents/note.md")).mtimeMs - 1.6e12) < 1000, 60000));
+    check("no unfinished uploads are left", fs.readdirSync(D("Documents/.yyfs/tmp")).length === 0);
+    // Trash and back
+    await page.evaluate(() => { const e = [...document.querySelectorAll("[data-item]")].find((x) => x.getAttribute("aria-label") === "note.md"); e.focus(); e.click(); });
+    await page.keyboard.press("Delete");
+    check("moves to the Trash and remembers the place", await soon(() => has(".Trash/note.md") && text(".Trash/.yyfs/from/note.md") === "/Documents/note.md"));
+    await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });
+    await dock("Files"); await byText("Trash", ".side-row"); await see("note.md");
+    await page.evaluate(() => { const e = [...document.querySelectorAll("[data-item]")].find((x) => x.getAttribute("aria-label") === "note.md"); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 500, clientY: 300 })); });
+    await byText("Put Back", "[role=menuitem], .menu button");
+    check("puts it back after a reload", await soon(() => has("Documents/note.md") && !has(".Trash/note.md")));
+
+    // --- editing, and two people at once
+    await byText("Documents", ".side-row"); await see("Plan.txt");
+    await page.evaluate(() => { const e = [...document.querySelectorAll("[data-item]")].find((x) => x.getAttribute("aria-label") === "Plan.txt"); e.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    const area = await page.waitForSelector("textarea", { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector("textarea").value.includes("first line"));
+    await area.focus(); await page.keyboard.down("Control"); await page.keyboard.press("End"); await page.keyboard.up("Control"); await page.keyboard.type("typed in the browser");
+    check("saves what is typed", await soon(() => text("Documents/Plan.txt") === "first line\ntyped in the browser"), text("Documents/Plan.txt"));
+    await sleep(500);
+    await page.keyboard.type(" mine"); fs.writeFileSync(D("Documents/Plan.txt"), "changed on another computer\n");
+    const both = () => fs.readdirSync(D("Documents")).filter((n) => n.startsWith("Plan (conflict"));
+    check("keeps both versions of a file changed twice", await soon(() => both().length === 1 && /mine$/.test(text("Documents/" + both()[0])) && text("Documents/Plan.txt") === "changed on another computer\n"), fs.readdirSync(D("Documents")));
+    await page.keyboard.type(" more");
+    check("and goes on editing the second copy", await soon(() => both().length === 1 && /mine more$/.test(text("Documents/" + both()[0]))), both());
+
+    // --- terminal
+    await dock("Terminal"); await page.waitForSelector(".xterm-helper-textarea");
+    const screen = () => page.$eval(".xterm-rows", (e) => e.innerText);
+    await soon(async () => /\$/.test(await screen()));
+    await page.type(".xterm-helper-textarea", "id -un; pwd; echo $((6*7)) > Documents/answer.txt; sleep 1000 &\n");
+    check("a real shell on the NAS, not as root, in your folder", (await soon(() => text("Documents/answer.txt") === "42\n")) && (await soon(async () => /nobody/.test(await screen()) && (await screen()).includes("/files/anna"))), await screen());
+    await shot("4-terminal");
+    await page.type(".xterm-helper-textarea", "export KEPT=yes\n"); await sleep(400);
+    await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });
+    await dock("Terminal"); await page.waitForSelector(".xterm-helper-textarea"); await sleep(600);
+    await page.type(".xterm-helper-textarea", "echo kept=$KEPT\n");
+    check("the shell survives a reload", await soon(async () => (await screen()).includes("kept=yes")), await screen());
+
+    // --- photos
+    await dock("Photos"); 
+    if (process.env.FFMPEG || spawnSync("ffmpeg", ["-version"]).status === 0) {
+      check("shows small versions of photos", await soon(() => page.evaluate(() => { const i = [...document.querySelectorAll(".ph img")]; return i.length > 8 && i.slice(0, 8).every((x) => x.naturalWidth > 0 && x.naturalWidth <= 400); }), 20000));
+      await shot("5-photos");
+      await label("Mountain.jpg");
+      const width = () => page.evaluate(() => document.querySelector(".stage img")?.naturalWidth ?? 0);
+      check("opens a photo in a medium size", await soon(async () => (await width()) === 2048, 20000), await width());
+      await shot("6-viewer");
+      await byText("Original");
+      check("the original comes when asked for", await soon(async () => (await width()) === 4000), await width());
+      check("previews are kept in .yyfs", fs.readdirSync(D("Photos/.yyfs/thumbs")).filter((n) => /-400\.jpg$/.test(n)).length > 0);
+    } else console.log("skip previews: no ffmpeg");
+    // --- a movie, played piece by piece
+    await dock("Movies"); await page.waitForSelector(".mv"); await click(".mv");
+    const time = () => page.evaluate(() => { const v = document.querySelector("video"); return v ? [v.currentTime, v.duration, v.currentSrc.includes("/nas/file/"), v.error?.message] : []; });
+    check("plays a movie without loading it all first", await soon(async () => { const t = await time(); return t[0] > 0.5 && t[2]; }, 15000), JSON.stringify(await time()));
+    await page.evaluate(() => { const v = document.querySelector("video"); v.currentTime = v.duration - 2; });
+    check("jumps to another place in it", await soon(async () => { const t = await time(); return t[0] > t[1] - 1.8; }), JSON.stringify(await time()));
+    await shot("7-movie");
+
+    // --- settings and the line
+    await page.click('[aria-label^="Connected"]');
+    check("Settings shows the connection", (await see("Your own TURN servers")) && (await see("Always use a TURN server")));
+    await label("Always use a TURN server");
+    check("switches to TURN and back while in use", (await page.waitForSelector('[aria-label^="Connected: Relay"]', { timeout: 15000 }).then(() => true, () => false)) && (await label("Always use a TURN server"), await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 15000 }).then(() => true, () => false)));
+    await shot("8-settings");
+    nas.kill("SIGKILL");
+    check("notices when the NAS goes away", await page.waitForSelector(".xfers", { timeout: 40000 }).then(() => true, () => false));
+    fs.writeFileSync(D("Documents/While away.txt"), "x"); own(disk);
+    nas = startNas();
+    check("comes back by itself", await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 40000 }).then(() => true, () => false));
+    await dock("Files"); await byText("Documents", ".side-row");
+    check("and shows what changed meanwhile", await see("While away.txt"));
+
+    // --- phone
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await page.reload();
+    await page.waitForSelector(".is-phone", { timeout: 20000 }); await sleep(800); await shot("9-phone");
+    check("works in the phone layout", !!(await page.$(".is-phone")));
+    check("no errors in the page", errors.length === 0, errors.join("\n"));
+    await page.close();
+
+    } catch (e) { await shot("failed").catch(() => {}); console.log(errors.join("\n")); throw e; }
+    // --- what the app would never send
+    fs.writeFileSync(f("outside.txt"), "secret"); fs.symlinkSync(f("outside.txt"), D("Documents/link.txt")); fs.symlinkSync(dir, D("Documents/linkdir"));
+    fs.writeFileSync(D("Documents/v.txt"), "old"); own(disk);
+    fs.writeFileSync(D("Photos/evil.jpg"), "#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n");
+    const p2 = await browser.newPage(); await p2.goto(base + "/icon.svg"); 
+    const R = await p2.evaluate(`(${raw})(${JSON.stringify([
+      ["fs.read", { path: "/../../outside.txt" }], ["fs.read", { path: "/Documents/../../outside.txt" }], ["fs.read", { path: "/Documents/link.txt" }], ["fs.read", { path: "/Documents/linkdir/outside.txt" }],
+      ["put", "/Documents/linkdir/new.txt", "x"], ["put", "/Documents/.yyfs/config", "x"], ["put", "/Documents/link.txt", "through?"], ["fs.move", { from: "/Documents/v.txt", to: "/Documents/linkdir/v.txt" }],
+      ["fs.remove", { path: "/" }], ["fs.remove", { path: "/Photos" }], ["fs.move", { from: "/Photos", to: "/Documents/Photos" }], ["fs.read", { path: "/Documents" }], ["fs.read", {}], ["fs.write", { path: "/Documents/huge", bytes: 1e14 }],
+      ["put", "/Documents/v.txt", "too much", {}, 3], ["put", "/Documents/empty.txt", ""], ["junk", "{"], ["junk", "[]"], ["junk", '{"t":5}'], ["bin", [1, 2]], ["bin", [255, 255, 255, 255, 1]], ["fs.read", { path: "/Documents/v.txt", offset: -5, length: 1e300 }],
+      ["term.resize", { id: 99, cols: -1 }], ["fs.read", { path: "/Photos/evil.jpg", preview: 400 }], ["fs.copy", { from: "/Photos/Trip", to: "/Documents/Trip copy" }], ["fs.remove", { path: "/Documents/Trip copy" }], ["ping", {}],
+    ])})`).catch((e) => ({ error: String(e) }));
+    const bad = (i) => R[i]?.t === "error" || R[i]?.t === "fs.failed";
+    check("nothing leads out of the folder", Array.isArray(R) && [0, 1, 2, 3, 4, 5, 7].every(bad) && fs.readFileSync(f("outside.txt"), "utf8") === "secret" && !fs.existsSync(f("new.txt")), JSON.stringify(R));
+    check("the main folders cannot be removed", [8, 9, 10].every(bad) && has("Photos") && has("Documents"));
+    check("refuses senseless requests, and goes on", [11, 12, 13, 14, 22].every(bad) && R[15]?.t === "fs.saved" && has("Documents/empty.txt") && text("Documents/v.txt") === "old" && R[21]?.t === "ack" && R[26]?.t === "ack", JSON.stringify(R));
+    check("a photo that is a playlist gives nothing away", bad(23), JSON.stringify(R[23]));
+    check("copies and deletes folders", R[24]?.t === "ack" && R[25]?.t === "ack" && !has("Documents/Trip copy"), JSON.stringify([R[24], R[25]]));
+    // --- many files
+    fs.mkdirSync(D("Projects/many")); for (let d = 0; d < 200; d++) { fs.mkdirSync(D(`Projects/many/d${d}`)); for (let i = 0; i < 100; i++) fs.writeFileSync(D(`Projects/many/d${d}/f${i}.txt`), ""); } own(D("Projects/many"));
+    const p3 = await browser.newPage(); await p3.goto(base + "/icon.svg"); const t0 = Date.now();
+    const T = await p3.evaluate(`(${raw})([["fs.tree", {}]])`);
+    check("lists 20,000 files quickly", T[0]?.d.bytes > 5e5 && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
+    for (const p of procs) if (p.code === undefined) p.kill("SIGTERM");
+    check("stops cleanly", await soon(() => nas.code === 0 && hub.code === 0, 5000), nas.log.slice(-1500));
+    const dirty = procs.filter((p) => /Sanitizer|runtime error/.test(p.log));
+    check("no memory errors", !dirty.length, dirty.map((p) => p.log.slice(p.log.search(/ERROR|runtime error/)).slice(0, 3000)).join("\n"));
+  } finally { await browser.close(); }
+}
+try { await main(); } catch (e) { failed++; console.log("FAIL", e.stack); for (const p of procs) console.log("--- " + p.spawnargs.slice(-4).join(" ") + "\n" + p.log.slice(-1800)); }
+for (const p of procs) if (p.code === undefined) p.kill("SIGKILL");
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

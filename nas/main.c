@@ -7,11 +7,13 @@
 #include <unistd.h>
 
 #include "enroll.h"
+#include "jobs.h"
 #include "msg.h"
 #include "nas.h"
 #include "peer.h"
 #include "plat.h"
 #include "rd.h"
+#include "session.h"
 #include "wsc.h"
 
 nas_t N;
@@ -37,6 +39,7 @@ static void on_state(void *ud, int online, const char *problem)
 
 static void on_term(struct ev_loop *loop, ev_signal *w, int revents)
 {
+    term_end_all();
     session_end_all();
     ev_break(loop, EVBREAK_ALL);
 }
@@ -114,6 +117,7 @@ int main(int argc, char **argv)
         return 0;
     }
     N.loop = EV_DEFAULT;
+    jobs_init(N.loop);
     wsc_conf_t w = { 0 };
     snprintf(w.url, sizeof w.url, "%s", rd_conf_get(N.conf, "hub", "url", ""));
     snprintf(w.device_id, sizeof w.device_id, "%s", rd_conf_get(N.conf, "hub", "device_id", ""));

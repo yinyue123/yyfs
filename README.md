@@ -2,7 +2,7 @@
 
 Web interface for a network attached storage server. On a large screen it looks and works like a desktop with windows and a Dock. On a phone-sized screen it becomes a home screen with full-screen apps, a window switcher and a floating ball.
 
-The front end is not connected to the backend yet: files live in the browser (IndexedDB), and hardware figures are samples.
+Without the backend, files live in the browser (IndexedDB), and hardware figures are samples.
 
 ## Run
 
@@ -48,25 +48,26 @@ bun run build && bun run start
 
 ## Backend
 
-Written in C. The plan is in [backend.md](backend.md); step 1 (connecting) is built, and the web interface does not use it yet.
+Written in C. The plan is in [backend.md](backend.md). Working so far: connecting, and files, photos, movies and the terminal in the web client. Served by `yyfs-hub`, the web client asks you to sign in and works on the NAS. Started with `bun run dev` or `bun run start`, it works on sample files in the browser.
 
 | Program | Runs on | Does |
 | --- | --- | --- |
-| `yyfs-hub` | a small public server | login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
-| `yyfsd` | the NAS | accepts clients over WebRTC data channels |
+| `yyfs-hub` | a small public server | serves the web client, login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
+| `yyfsd` | the NAS | files, small versions of photos, terminal |
 | `yyfs-cli` | anywhere | pairs a NAS and tests the connection |
 
 ```sh
-make                 # build/yyfs-hub, build/yyfsd, build/yyfs-cli; needs only gcc and make
-make test            # hub, NAS, clients and Chrome on this machine
-sudo tests/nat.sh    # two NATs, blocked UDP and a dropped line, in network namespaces
+make                    # build/yyfs-hub, build/yyfsd, build/yyfs-cli; needs only gcc and make
+bun run build:hub       # the web client as plain files in out/, for the hub's web_root
+make test               # hub, NAS, clients and Chrome on this machine
+sudo node tests/web.mjs # the web client in Chrome: files, terminal, photos, movies
+sudo tests/nat.sh       # two NATs, blocked UDP and a dropped line, in network namespaces
 ```
 
-Set up, starting from `deploy/hub.ini` and the two `.service` files:
+Set up, starting from the files in `deploy/`:
 
-```sh
-yyfs-hub adduser anna                          # on the public server; prints the authenticator key
-yyfs-cli login https://hub.example.com anna    # anywhere
-yyfs-cli code home                             # prints the command to run on the NAS
-yyfs-cli test home                             # path, delay and speed
-```
+1. On the public server: edit `hub.ini`, copy `out/` to its `web_root`, run `yyfs-hub adduser anna` and enter the key in your authenticator app, start `yyfs-hub`.
+2. Open `https://hub.example.com` and sign in. It shows the command to run on the NAS.
+3. On the NAS: put your user name in `yyfsd.service`, make `/etc/yyfs/nas.ini` and `/srv/yyfs` belong to that user, run the command as that user, start `yyfsd`. The page continues by itself.
+
+A NAS with very many folders needs more watches: `fs.inotify.max_user_watches`. For fast transfers over long distances, set `net.core.rmem_max=4194304` on the NAS.

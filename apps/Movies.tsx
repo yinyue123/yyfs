@@ -3,7 +3,8 @@ import { ChevronLeft, Maximize, Pause, PictureInPicture2, Play, RotateCcw, Rotat
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { baseName, chooseUpload, fmtSize, kindOf, useFileUrl, useFs, visible, type FNode } from "@/lib/fs";
+import { isRemote } from "@/lib/nas";
+import { baseName, chooseUpload, fmtSize, kindOf, useFileUrl, useNear, useFs, visible, type FNode } from "@/lib/fs";
 import { showMenu, toast, useFocused, useWin, useWM } from "@/lib/store";
 import { AppShell, Btn, cx, Empty, TB } from "@/components/ui";
 
@@ -12,10 +13,10 @@ const mmss = (t: number) => { t = Math.max(0, Math.floor(t || 0)); const h = Mat
 const nice = (n: FNode) => baseName(n.path).replace(/\.\w+$/, "");
 
 function Card({ n, onPlay }: { n: FNode; onPlay: () => void }) {
-  const url = useFileUrl(n.path), [len, setLen] = useState(0), p = usePos((s) => s.pos[n.id]);
+  const box = useRef<HTMLButtonElement>(null), near = useNear(box), remote = isRemote(), url = useFileUrl(near ? n.path : null, 400), [len, setLen] = useState(0), p = usePos((s) => s.pos[n.id]);
   return (
-    <button type="button" className="mv" onClick={onPlay}>
-      <span className="mv-art">{url && <video src={url + "#t=3"} preload="metadata" muted playsInline tabIndex={-1} onLoadedMetadata={(e) => setLen(e.currentTarget.duration)} />}<i><Play size={26} fill="currentColor" /></i>{p && p[0] > 1 && p[0] < p[1] - 1 && <em style={{ width: (p[0] / p[1]) * 100 + "%" }} />}</span>
+    <button type="button" ref={box} className="mv" onClick={onPlay}>
+      <span className="mv-art">{url && remote && /* eslint-disable-next-line @next/next/no-img-element */ <img src={url} alt="" />}{url && !remote && <video src={url + "#t=3"} preload="metadata" muted playsInline tabIndex={-1} onLoadedMetadata={(e) => setLen(e.currentTarget.duration)} />}<i><Play size={26} fill="currentColor" /></i>{p && p[0] > 1 && p[0] < p[1] - 1 && <em style={{ width: (p[0] / p[1]) * 100 + "%" }} />}</span>
       <b className="truncate">{nice(n)}</b><small>{len ? mmss(len) + ", " : ""}{fmtSize(n.size)}</small>
     </button>
   );

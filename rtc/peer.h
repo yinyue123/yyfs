@@ -42,7 +42,7 @@ int     peer_open(peer_t *p, const char *label);
 int     peer_send(peer_t *p, const char *label, int binary, const void *d, size_t n);
 /* Bulk senders stop above PEER_BULK_LIMIT and go on at on_writable: that leaves room for the
  * terminal and control messages. */
-#define PEER_BULK_LIMIT (512 * 1024)
+#define PEER_BULK_LIMIT (1536 * 1024)
 size_t  peer_buffered(const peer_t *p);
 int     peer_state(const peer_t *p);
 void    peer_info(const peer_t *p, ice_info_t *out);

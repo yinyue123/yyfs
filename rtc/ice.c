@@ -616,6 +616,9 @@ ice_t *ice_new(struct ev_loop *loop, int controlling, const cJSON *servers, int 
         ice->fd = rd_socket(AF_INET, SOCK_DGRAM, 0);
         if (ice->fd >= 0 && bind(ice->fd, (struct sockaddr *)&any, sizeof any) == 0) {
             setsockopt(ice->fd, SOL_SOCKET, SO_RCVBUF, &sz, sizeof sz);
+#ifdef SO_RCVBUFFORCE /* past net.core.rmem_max, if allowed */
+            setsockopt(ice->fd, SOL_SOCKET, SO_RCVBUFFORCE, &sz, sizeof sz);
+#endif
             setsockopt(ice->fd, SOL_SOCKET, SO_SNDBUF, &sz, sizeof sz);
             ev_io_init(&ice->io, on_read, ice->fd, EV_READ);
             ice->io.data = ice;
