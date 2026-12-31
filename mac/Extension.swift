@@ -97,7 +97,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     }
 
     private static func copy(_ i: Item, _ progress: Progress) throws -> (URL, Item) {
-        let dir = try Engine.manager?.temporaryDirectoryURL() ?? FileManager.default.temporaryDirectory
+        // next to where macOS keeps the files, so that it only has to move it
+        let dir = (try? Engine.manager?.temporaryDirectoryURL()) ?? FileManager.default.temporaryDirectory
         let url = dir.appendingPathComponent(UUID().uuidString)
         let fd = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }

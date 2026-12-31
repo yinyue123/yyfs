@@ -63,7 +63,7 @@ async function extension() {
   await nas("echo there > Documents/there.txt");
   const c1 = await soon(async () => { const c = await ask({ do: "changes" }); return c.items?.find((i) => i.name === "there.txt"); });
   check("a new file on the NAS is reported", c1, dlog.slice(-800));
-  check("and read", !(await ask({ do: "get", path: "/Documents/there.txt", file: f("g") })).error && fs.readFileSync(f("g"), "utf8") === "there\n");
+  const g1 = await ask({ do: "get", path: "/Documents/there.txt", file: f("g") }); check("and read", !g1.error && fs.readFileSync(f("g"), "utf8") === "there\n", show(g1));
   await nas("echo second > Documents/there.txt; rm Projects/run.sh");
   const gone = []; const c2 = await soon(async () => { const c = await ask({ do: "changes" }); gone.push(...(c.gone ?? [])); return gone.includes(x.id) && (await ask({ do: "stat", path: "/Documents/there.txt" })).size === 7; });
   check("changes and removals there are reported", c2, () => show(gone) + dlog.slice(-800));
@@ -91,7 +91,7 @@ async function extension() {
   const fix = await ask({ do: "move", path: "/Photos", to: "/Pics" }); check("the system folders stay", fix.error && (await names("/")).includes("Photos"), show(fix));
   const ds = await ask({ do: "make", path: "/Documents/.DS_Store", file: f("s") }), nm = await ask({ do: "mkdir", path: "/Projects/node_modules" }), ln = await ask({ do: "make", path: "/Documents/l", link: true, file: f("s") });
   check(".DS_Store, node_modules and links stay on the Mac", [ds, nm, ln].every((r) => r.error) && !(await nas("ls -a Documents Projects")).match(/DS_Store|node_modules/), show([ds, nm, ln]));
-  const nfd = await ask({ do: "make", path: "/Documents/u\u0308ber.txt", file: f("s") }); await idle(); check("accents are written as everywhere else", nfd.name === "\u00fcber.txt" && (await nas("ls Documents")).includes("\u00fcber.txt"), show(nfd));
+  const nfd = await ask({ do: "make", path: "/Documents/u\u0308ber.txt", file: f("s") }); await idle(); check("accents are written as everywhere else", nfd.name === "\u00fcber.txt" && (await nas("echo Documents/*")).includes("\u00fcber.txt"), show(nfd));
   // --- large files
   const big = randomBytes(30e6); await ask({ do: "make", path: "/Movies/big.bin", file: local("big", big) }); await idle(180000);
   check("a large file arrives", (await nasSha("Movies/big.bin")) === sha(big), dlog.slice(-600));
@@ -151,7 +151,7 @@ try {
   for (const [name, args, want] of [["finds a direct way", [], /path direct/], ["TURN over UDP", ["--relay", "--turn", "turn:localhost:13590?transport=udp"], /relay\/udp/], ["TURN over TCP", ["--relay", "--turn", "turn:localhost:13590?transport=tcp"], /relay\/tcp/]]) {
     const o = cli("test", id, ...args, "--bytes", "5000000"); check("connects: " + name, want.test(o) && /speed/.test(o), o); console.log("     " + (/speed.*/.exec(o)?.[0] ?? ""));
   }
-  if (mac) await extension();
+  if (mac) try { await extension(); } catch (e) { failed++; console.log("FAIL", e.stack, dlog.slice(-1500)); drive?.kill("SIGKILL"); }
   if (mac && process.env.FINDER) await finder(secret);
 } catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
 drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
