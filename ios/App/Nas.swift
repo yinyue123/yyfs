@@ -111,7 +111,7 @@ final class Nas: ObservableObject {
     private init() {
         who = Self.account()
         net.pathUpdateHandler = { p in
-            let w = p.status == .satisfied ? p.availableInterfaces.map(\.name).joined(separator: " ") : ""
+            let w = p.status == .satisfied ? p.availableInterfaces.first?.name ?? "" : "" // the one in use; the others come and go
             DispatchQueue.main.async { if !w.isEmpty { if !self.way.isEmpty, w != self.way { phone_moved() }; self.way = w } }
         }
         net.start(queue: .main)

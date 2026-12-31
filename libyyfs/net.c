@@ -219,7 +219,7 @@ static void on_wake(struct ev_loop *l, ev_async *w, int revents)
         pthread_mutex_unlock(&N.mu);
         if (stop)
             ev_break(l, EVBREAK_ALL);
-        else if (moved) {
+        else if (moved && ev_now(l) - N.moved_at > 10) { /* some networks change all the time: a new line needs a moment */
             N.moved_at = ev_now(l);
             wsc_restart(); /* the NAS looks for a new path when both can talk again */
         }
