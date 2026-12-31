@@ -161,10 +161,6 @@ static void open_term(session_t *s, long id, cJSON *d)
         int n = 0;
         for (t = terms; t; t = t->next)
             n++;
-        if (geteuid() == 0) {
-            session_error(s, id, "root", "yyfsd runs as root, so it gives no terminal. Set User= in yyfsd.service.");
-            return;
-        }
         char err[300] = "Too many terminals are open.";
         if (n < MAX_TERMS && !s->space)
             s->space = space_get(N.loop, rd_conf_get(N.conf, "files", "root", "/srv/yyfs"), s->user, err, sizeof err);

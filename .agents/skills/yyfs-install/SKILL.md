@@ -19,7 +19,7 @@ Install the hub first, then the NAS, then the apps. A browser is enough to use y
 ## Rules
 
 - Find out which machine you are on and which part belongs there. Do not install the hub on the NAS unless the user wants that.
-- Use `sudo` only where it is shown. `yyfsd` must never run as root.
+- Use `sudo` only where it is shown. `yyfsd` runs as the user the user chooses. root works too: the web terminal is then a root shell.
 - If `/etc/yyfs/hub.ini` or `/etc/yyfs/nas.ini` exists, yyfs is already set up: do not replace it. Copy it to a backup with mode 600, then change only what is needed.
 - Never print, log or send these files whole. They hold password hashes, login keys and the NAS's secret.
 - Passwords, authenticator keys and codes are for the user only. Let the user run the steps marked **user** in their own terminal.
@@ -29,7 +29,7 @@ Install the hub first, then the NAS, then the apps. A browser is enough to use y
 
 1. The domain for the hub, for example `files.example.com`.
 2. A user name for yyfs: letters, digits, dots, dashes, underscores.
-3. How to reach each machine (SSH), and which normal user on the NAS shall own the files.
+3. How to reach each machine (SSH), and which user on the NAS `yyfsd` shall run as. The files belong to that user, and the web terminal is their shell. A normal user or root.
 4. Whether something already uses ports 80 or 443 on the public server.
 
 ## 2. Check each machine
@@ -42,12 +42,12 @@ Needed: Debian 12 or later or Ubuntu 24.04 or later, `amd64` or `arm64`, and `sy
 
 ## 3. Download
 
-Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.1; use a newer version if the page has one. Do not use 0.1.0.
+Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.2; use a newer version if the page has one. Do not use 0.1.0.
 
 Set `PKG` to `yyfs-hub`, `yyfsd` or `yyfs`:
 
 ```sh
-V=0.1.1 PKG=yyfs-hub A=$(dpkg --print-architecture)
+V=0.1.2 PKG=yyfs-hub A=$(dpkg --print-architecture)
 D=$(mktemp -d); chmod 755 "$D"; cd "$D"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/${PKG}_${V}_$A.deb"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/SHA256SUMS"
@@ -99,7 +99,7 @@ Go on only when the last command gives 200, also from another machine.
 
 ## 5. The NAS
 
-Log in as the normal user who shall own the files, not root. Install `yyfsd` as in step 3. apt also installs `ffmpeg` (photos, movies) and `transmission-daemon` (BitTorrent, needs version 4). yyfsd runs its own Transmission. If the system's one is running, ask whether the user needs it; if not:
+Log in as the user `yyfsd` shall run as. Install `yyfsd` as in step 3. apt also installs `ffmpeg` (photos, movies) and `transmission-daemon` (BitTorrent, needs version 4). yyfsd runs its own Transmission. If the system's one is running, ask whether the user needs it; if not:
 
 ```sh
 sudo systemctl disable --now transmission-daemon
@@ -108,7 +108,7 @@ sudo systemctl disable --now transmission-daemon
 Configure:
 
 ```sh
-ME=$(id -un) G=$(id -gn); [ "$ME" != root ] || echo "STOP: use a normal user"
+ME=$(id -un) G=$(id -gn)
 sudo install -d -o "$ME" -g "$G" /etc/yyfs /srv/yyfs
 sudo install -d -m 700 -o "$ME" -g "$G" /var/lib/yyfs
 sudo test -e /etc/yyfs/nas.ini || sudo install -m 600 -o "$ME" -g "$G" /usr/share/doc/yyfsd/nas.ini /etc/yyfs/nas.ini
@@ -119,7 +119,7 @@ sudo systemctl daemon-reload
 
 To keep the files on another disk, change `root` under `[files]` in `/etc/yyfs/nas.ini`. That folder must exist and belong to the same user. A user's files are in `/srv/yyfs/<yyfs user name>/`.
 
-**User:** open `https://DOMAIN`, sign in, and run the command the page shows on the NAS, as the same normal user and **without sudo**. The code works once, for 10 minutes:
+**User:** open `https://DOMAIN`, sign in, and run the command the page shows on the NAS, as that same user (with a normal user: **without sudo**). The code works once, for 10 minutes:
 
 ```sh
 yyfsd pair https://DOMAIN CODE
@@ -129,7 +129,7 @@ Start and check:
 
 ```sh
 sudo systemctl enable --now yyfsd
-systemctl is-active yyfsd; ps -o user=,cmd= -C yyfsd        # active, and not root
+systemctl is-active yyfsd; ps -o user=,cmd= -C yyfsd        # active, and the user you chose
 sudo journalctl -u yyfsd -n 20 --no-pager                   # "connected to the server at wss://…"
 ```
 
@@ -155,7 +155,7 @@ yyfs status
 | the hub cannot listen on a port | `sudo ss -lntup`: another program uses it |
 | `this NAS is not paired yet` | run `yyfsd pair` as in step 5, then `sudo systemctl restart yyfsd` |
 | `this code is wrong, used or expired` | load the web page again for a new code |
-| yyfsd cannot read or write `/etc/yyfs/nas.ini` or its key | it was paired with sudo: `sudo chown -R USER: /var/lib/yyfs` and `sudo chown USER: /etc/yyfs /etc/yyfs/nas.ini` |
+| yyfsd cannot read or write `/etc/yyfs/nas.ini` or its key | it was paired as another user than yyfsd runs as: `sudo chown -R USER: /var/lib/yyfs` and `sudo chown USER: /etc/yyfs /etc/yyfs/nas.ini` |
 | yyfsd fails with `status=217/USER` | the user in `yyfsd.service.d/user.conf` does not exist |
 | login fails with the right password | compare the clocks (`timedatectl`): authenticator codes need the right time. After 5 failed logins, wait 15 minutes. |
 | the page works, files do not connect | open UDP 3478 and 49152-49252 and TCP 3478; check `public_ip` |

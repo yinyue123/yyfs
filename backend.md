@@ -65,7 +65,7 @@
 - Encoding is in software now. The GPU (VAAPI, Quick Sync, NVENC) comes once it can be tested on the real NAS, with software as the fallback. Clients decode in hardware, then software.
 - Phone backup: skips photos already on the NAS and resumes. Android runs in the background; iOS limits background time, so large backups need the app open.
 - BT: `yyfsd` controls Transmission as a separate process, since the good BT libraries are C++. Add a magnet link or file from any client. Downloads are hidden until complete, then move to Downloads under a free name and are no longer shared with others.
-- Terminal: a real shell as a normal user, not root. It keeps running if the connection drops.
+- Terminal: a real shell as the user yyfsd runs as, root too. It keeps running if the connection drops.
 
 ## People
 - The owner paired the NAS. They invite others in Settings > Users: a link that works once, for 7 days. The person opens it, chooses a password and adds the key to an authenticator app.

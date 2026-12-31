@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# The terminal is a shell of this user, and files belong to them. Never root: yyfsd then gives no terminal.
+# The terminal is a shell of this user, and files belong to them. With root, the terminal is a root shell.
 User=CHANGE_ME
 StateDirectory=yyfs
 StateDirectoryMode=0700

@@ -23,7 +23,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(detail).slice(0, 1500)}`); };
 const until = async (what, fn, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { const v = await fn(); if (v) return v; } throw new Error("timed out waiting for " + what); };
 const soon = (fn, ms) => until("", fn, ms).catch(() => false);
-const NOBODY = ["setpriv", ["--reuid=65534", "--regid=65534", "--clear-groups"]];
+const NOBODY = process.env.AS_ROOT ? ["env", []] : ["setpriv", ["--reuid=65534", "--regid=65534", "--clear-groups"]];
 const start = (cmd, args) => { const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] }); p.log = ""; p.stdout.on("data", (d) => (p.log += d)); p.stderr.on("data", (d) => (p.log += d)); p.on("exit", (c, s) => { p.code = c ?? s; }); procs.push(p); return p; };
 const startNas = () => start(NOBODY[0], [...NOBODY[1], f("yyfsd"), "-c", f("nas.ini"), "-v"]);
 const totp = (secret) => {
@@ -151,7 +151,7 @@ async function main() {
     const screen = () => page.$eval(".xterm-rows", (e) => e.innerText);
     await soon(async () => /\$/.test(await screen()));
     await page.type(".xterm-helper-textarea", "id -un; pwd; echo $((6*7)) > Documents/answer.txt; sleep 1000 &\n");
-    check("a real shell on the NAS, not as root, in your folder", (await soon(() => text("Documents/answer.txt") === "42\n")) && (await soon(async () => /nobody/.test(await screen()) && (await screen()).includes("/files/anna"))), await screen());
+    check("a real shell on the NAS, as the user yyfsd runs as, in your folder", (await soon(() => text("Documents/answer.txt") === "42\n")) && (await soon(async () => (process.env.AS_ROOT ? /^root$/m : /nobody/).test(await screen()) && (await screen()).includes("/files/anna"))), await screen());
     await shot("4-terminal");
     await page.type(".xterm-helper-textarea", "export KEPT=yes\n"); await sleep(400);
     await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });
@@ -242,7 +242,7 @@ async function main() {
       check("downloads survive a restart", (await see("Slow.bin")) && (await see("Paused")));
       await label("Resume Slow.bin"); fs.copyFileSync(f("Slow.bin.torrent"), f("seed/watch/Slow.bin.torrent"));
       check("and are completed", await soon(() => has("Downloads/Slow.bin") && fs.statSync(D("Downloads/Slow.bin")).size === 5e6, 120000), await page.evaluate(() => document.querySelector(".bt")?.innerText));
-      const st = fs.statSync(f("nas/bt/rpc.sock")); check("only the NAS user can control it", (st.mode & 0o077) === 0 && st.uid === 65534, st.mode.toString(8));
+      const st = fs.statSync(f("nas/bt/rpc.sock")); check("only the NAS user can control it", (st.mode & 0o077) === 0 && st.uid === (process.env.AS_ROOT ? 0 : 65534), st.mode.toString(8));
       seeder.kill("SIGTERM"); tracker.close(); tracker.closeAllConnections();
     } else console.log("skip BitTorrent: no transmission-daemon");
 
