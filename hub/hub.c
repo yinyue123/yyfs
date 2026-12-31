@@ -228,6 +228,11 @@ static cJSON *ice_servers(sess_t *s)
     for (char *u = strtok_r(list, ", ", &save); u; u = strtok_r(NULL, ", ", &save))
         add_ice(arr, u, strncmp(u, "stun:", 5) ? login : NULL, cred);
     free(list);
+    const cJSON *cf;
+    cJSON_ArrayForEach(cf, cloudflare_servers()) {
+        const char *u = msg_str(cf, "url", "");
+        add_ice(arr, u, strncmp(u, "stun:", 5) ? msg_str(cf, "username", "") : NULL, msg_str(cf, "credential", ""));
+    }
     cJSON *own = own_servers(s->user), *e;
     cJSON_ArrayForEach(e, own) {
         const char *u = msg_str(e, "url", "");

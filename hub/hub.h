@@ -153,6 +153,8 @@ void    tls_conn_free(conn_t *c);
 
 /* acme.c: automatic certificates ([acme] domains) */
 int  acme_start(void);
+void cloudflare_config(void);
+const cJSON *cloudflare_servers(void);
 void acme_reload(void);
 int  acme_challenge(const char *token, size_t token_len, char *out, size_t cap);
 

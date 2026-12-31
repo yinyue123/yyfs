@@ -3,6 +3,7 @@ The first packages of yyfs, for trying it out. Keep another copy of files that m
 | File | For |
 | --- | --- |
 | `yyfs-hub_…deb` | the small public server: web client, login, TURN |
+| `yyfs-worker-….zip` | in place of that server: a Cloudflare Worker, see the README in it |
 | `yyfsd_…deb` | the NAS |
 | `yyfs_…deb` | a Linux computer: your files as a folder |
 | `yyfs-…-mac.zip` | a Mac with macOS 13 or later, Apple silicon or Intel |

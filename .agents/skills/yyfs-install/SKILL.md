@@ -59,6 +59,8 @@ Installing does not start anything.
 
 ## 4. The hub, on the public server
 
+No server? `yyfs-worker-VERSION.zip` runs it on Cloudflare instead: follow the README in it, then go on with step 5.
+
 **Before:** the domain's A record must point to this server's public IPv4 address (`getent ahostsv4 DOMAIN`). Remove an AAAA record that does not lead here. Ports 80 and 443 must be free (`sudo ss -lntp`). If a web server uses them, stop and discuss it with the user.
 
 Open in the server's firewall **and** the cloud provider's firewall:

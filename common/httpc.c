@@ -35,6 +35,7 @@ struct httpc {
     int tls_ready;
     char ca_file[512], ua[64];
     char cookie[256]; /* "Cookie: …\r\n" on every request, or "" */
+    char bearer[400]; /* "Authorization: …\r\n", the same way */
 };
 
 static int seterr(char *err, size_t cap, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
@@ -55,6 +56,13 @@ static const char *mbed_err(int r)
 }
 
 int httpc_rng(void *h, unsigned char *out, size_t n) { return mbedtls_ctr_drbg_random(&((httpc_t *)h)->drbg, out, n); }
+
+void httpc_set_bearer(httpc_t *h, const char *token)
+{
+    h->bearer[0] = 0;
+    if (token && *token && !strpbrk(token, "\r\n"))
+        snprintf(h->bearer, sizeof h->bearer, "Authorization: Bearer %s\r\n", token);
+}
 
 void httpc_set_cookie(httpc_t *h, const char *value)
 {
@@ -271,8 +279,8 @@ int httpc_request(httpc_t *h, const char *method, const char *url, const char *c
         snprintf(ct, sizeof ct, "Content-Type: %s\r\n", ctype);
     int n = snprintf(req, sizeof req,
                      "%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: %s\r\nAccept: */*\r\nConnection: close\r\n"
-                     "%s%sContent-Length: %zu\r\n\r\n",
-                     method, path, hp, h->ua, h->cookie, ct, blen);
+                     "%s%s%sContent-Length: %zu\r\n\r\n",
+                     method, path, hp, h->ua, h->cookie, h->bearer, ct, blen);
     if ((size_t)n >= sizeof req) {
         seterr(err, errcap, "request too long");
         goto out;

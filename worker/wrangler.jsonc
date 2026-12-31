@@ -1,0 +1,13 @@
+// yyfs on Cloudflare, without a server of your own. See README.md next to this file.
+{
+  "name": "yyfs",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "vars": { "OWNER": "me" }, // your user name
+  "assets": { "directory": "web", "binding": "WEB", "run_worker_first": ["/api/*", "/ws/*"] },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "observability": { "enabled": true }
+  // Your own address, if its domain is on Cloudflare (workers.dev is blocked in some countries):
+  // , "routes": [{ "pattern": "files.example.com", "custom_domain": true }]
+}

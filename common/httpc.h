@@ -21,6 +21,8 @@ httpc_t *httpc_new(const char *ca_file, const char *user_agent);
 void     httpc_free(httpc_t *h);
 /* A login session ("name=value") sent with every request from now on; NULL or "" = none. */
 void     httpc_set_cookie(httpc_t *h, const char *value);
+/* A token sent as "Authorization: Bearer …" with every request from now on; NULL or "" = none. */
+void     httpc_set_bearer(httpc_t *h, const char *token);
 /* Returns 0 with r filled (any HTTP status), or -1 with err set (DNS, connect, TLS, bad response).
  * ctype: Content-Type of body (NULL = no body). */
 int      httpc_request(httpc_t *h, const char *method, const char *url, const char *ctype, const char *body,

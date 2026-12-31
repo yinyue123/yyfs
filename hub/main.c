@@ -99,6 +99,7 @@ static void on_hup(struct ev_loop *loop, ev_signal *w, int revents)
         acme_reload();
     else if (*S.tls_cert)
         tls_load(S.tls_cert, S.tls_key);
+    cloudflare_config();
     auth_sweep(); /* people taken out of [users] are logged out */
     LOGI("reloaded %s (listen addresses need a restart)", S.conf_path);
 }
@@ -232,6 +233,7 @@ int main(int argc, char **argv)
         return 1;
     if (turn_start() < 0)
         return 1;
+    cloudflare_config();
     ev_timer_init(&S.ping_timer, on_ping, S.ping_s, S.ping_s);
     ev_timer_start(S.loop, &S.ping_timer);
     ev_timer_init(&S.sweep_timer, on_sweep, 600., 600.);

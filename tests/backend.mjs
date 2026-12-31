@@ -9,7 +9,7 @@ import dgram from "node:dgram";
 const bin = path.resolve(process.argv[2] ?? "build");
 const dir = mkdtempSync(path.join(tmpdir(), "yyfs-test-"));
 const f = (n) => path.join(dir, n);
-const HTTP = 18080, TLS = 18443, TURN = 13478;
+const HTTP = 18080, TLS = 18443, TURN = 13478, CF = 18099;
 const procs = [];
 let failed = 0, passed = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -260,6 +260,28 @@ allow_private_peers = yes
   const list = cli(["turn"]);
   check("keeps the user's own TURN servers, without showing passwords", /turn\.example\.com.*me/.test(list.out) && !/secret word/.test(list.out), list.out);
   check("refuses a bad TURN address", cli(["turn", "add", "http://x", "me"], "x\n").code !== 0);
+
+  // --- Cloudflare's servers
+  // what Cloudflare would answer; first an error, as when it is down
+  const asked = [], cf = (await import("node:http")).createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => {
+    asked.push([q.method, q.url, q.headers.authorization, b]);
+    if (asked.length === 1) { r.statusCode = 500; return r.end("{}"); }
+    r.statusCode = 201; r.end(JSON.stringify({ iceServers: [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:443"] }, { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turn:turn.cloudflare.com:53?transport=udp", "turn:turn.cloudflare.com:3478?transport=tcp", "turn:turn.cloudflare.com:80?transport=tcp", "turns:turn.cloudflare.com:5349?transport=tcp", "turns:turn.cloudflare.com:443?transport=tcp"], username: "cfname", credential: "cfpass" }] })); }); }).listen(CF, "127.0.0.1");
+  await until("the stand-in for Cloudflare", () => cf.listening);
+  const ini = () => readFileSync(f("hub.ini"), "utf8"), CFSET = `cloudflare_key = 0123abcd\ncloudflare_secret = k1secret\ncloudflare_url = http://127.0.0.1:${CF}\n`;
+  const servers = async () => { // as a client gets them
+    const ws = new WebSocket(base.replace("http", "ws") + "/ws/client", { headers: { cookie: session } });
+    try { return await new Promise((ok, no) => { setTimeout(() => no(new Error("no answer")), 8000); ws.onerror = () => no(new Error("refused")); ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.t === "devices") ws.send(JSON.stringify({ t: "session.request", id: 1, d: { device: "home" } })); if (m.t === "session.ice") ok(m.d.ice_servers); }; }); } finally { ws.close(); }
+  };
+  writeFileSync(f("hub.ini"), ini().replace("[turn]\n", "[turn]\n" + CFSET)); hub.kill("SIGHUP");
+  await until("Cloudflare's servers", () => /cloudflare: STUN and TURN are ready/.test(hub.log), 15000);
+  check("asks Cloudflare for passwords, again after an error", asked.length === 2 && /HTTP 500/.test(hub.log) && asked.every((q) => q[0] === "POST" && q[1] === "/v1/turn/keys/0123abcd/credentials/generate-ice-servers" && q[2] === "Bearer k1secret" && JSON.parse(q[3]).ttl === 129600), JSON.stringify(asked));
+  let got = await servers(); const cfs = got.filter((x) => /cloudflare/.test(x.urls[0]));
+  check("gives clients its STUN and one TURN each over UDP, TCP and TLS, beside its own", cfs.map((x) => x.urls[0]).join(" ") === "stun:stun.cloudflare.com:3478 turn:turn.cloudflare.com:3478?transport=udp turn:turn.cloudflare.com:80?transport=tcp turns:turn.cloudflare.com:443?transport=tcp" && !cfs[0].username && cfs.slice(1).every((x) => x.username === "cfname" && x.credential === "cfpass") && got.some((x) => x.urls[0] === U), JSON.stringify(got));
+  check("the secret is neither sent nor logged", !/k1secret/.test(JSON.stringify(got) + hub.log));
+  writeFileSync(f("hub.ini"), ini().replace(CFSET, "")); hub.kill("SIGHUP"); await sleep(500);
+  got = await servers(); check("and they go when they are taken out of the settings", !/cloudflare/.test(JSON.stringify(got)) && got.length > 0, JSON.stringify(got));
+  cf.close();
 
   // --- the NAS's identity
   nas.kill("SIGTERM");

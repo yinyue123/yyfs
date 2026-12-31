@@ -53,6 +53,7 @@ Written in C. The plan is in [backend.md](backend.md). Working so far: connectin
 | Program | Runs on | Does |
 | --- | --- | --- |
 | `yyfs-hub` | a small public server | serves the web client, login with a password and, if turned on, an authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
+| [`worker/`](worker/README.md) | Cloudflare | the same as `yyfs-hub` as a Cloudflare Worker, for those without a server |
 | `yyfsd` | the NAS | files, small versions of photos, movie conversion with FFmpeg, BitTorrent with Transmission, terminal |
 | `yyfs` | a Linux computer | shows your files as a folder, also offline; sends only what changed |
 | `yyfs.app` | a Mac | the same in the Finder, with a menu bar item |
