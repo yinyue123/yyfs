@@ -7,7 +7,8 @@ struct Page: Identifiable {
     init(file: String) { self.file = file }
     init(app: String?) { self.app = app }
     var id: String { file ?? app ?? "" }
-    var title: String { file.map { ($0 as NSString).lastPathComponent } ?? "New" }
+    var whole: Bool { file == nil && app == nil }
+    var title: String { file.map { ($0 as NSString).lastPathComponent } ?? (app == nil ? "Web Desktop" : "") }
     var hash: String { let c = CharacterSet.alphanumerics; return file.map { "file=" + ($0.addingPercentEncoding(withAllowedCharacters: c) ?? "") } ?? app.map { "app=" + $0 } ?? "in=app" }
 }
 
@@ -123,41 +124,26 @@ private struct WebHost: UIViewRepresentable {
 
 struct WebScreen: View {
     let page: Page
-    @StateObject private var web = WebPage()
+    @StateObject private var web: WebPage
+    init(page: Page) { self.page = page; _web = StateObject(wrappedValue: page.whole ? WebPage.desktop : WebPage()) }
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var unsaved = false
     var body: some View {
         NavigationStack {
             WebHost(view: web.view).ignoresSafeArea(.container, edges: .bottom)
-                .overlay { if let p = web.problem { ContentUnavailableView("This Cannot Be Shown", systemImage: "wifi.exclamationmark", description: Text(p)).background() } }
+                .overlay { if let p = web.problem { ContentUnavailableView { Label("This Cannot Be Shown", systemImage: "wifi.exclamationmark") } description: { Text(p) } actions: { Button("Try Again") { Task { await web.open(page) } } }.background() } }
                 .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button { saving = true; Task { if await web.done() { dismiss() } else { unsaved = true }; saving = false } } label: { if saving { ProgressView() } else { Text("Done").bold() } }.disabled(saving)
+                        Button { if page.whole { dismiss(); return }; saving = true; Task { if await web.done() { dismiss() } else { unsaved = true }; saving = false } } label: { if saving { ProgressView() } else { Text("Done").bold() } }.disabled(saving)
                     }
                 }
                 .alert("The changes could not be saved", isPresented: $unsaved) { Button("Keep Editing", role: .cancel) {}; Button("Close Without Saving", role: .destructive) { dismiss() } }
         }
         .interactiveDismissDisabled()
-        .task { await web.open(page) }
-        .onDisappear { web.view.loadHTMLString("", baseURL: nil) }
-    }
-}
-
-struct DesktopView: View {
-    @ObservedObject private var web = WebPage.desktop
-    var body: some View {
-        NavigationStack {
-            WebHost(view: web.view).ignoresSafeArea(.container, edges: .bottom)
-                .overlay {
-                    if let p = web.problem {
-                        ContentUnavailableView { Label("The Desktop Cannot Be Shown", systemImage: "wifi.exclamationmark") } description: { Text(p) } actions: { Button("Try Again") { Task { await web.open(Page(app: nil)) } } }.background()
-                    }
-                }
-                .navigationTitle("Desktop").switcher()
-                .toolbar { ToolbarItem(placement: .topBarLeading) { Button { Router.shared.section = .photos } label: { Image(systemName: Place.photos.symbol) }.accessibilityLabel("Back to Photos") } }
-                .sheet(isPresented: Binding(get: { web.got != nil }, set: { if !$0 { web.got = nil } })) { if let u = web.got { ShareSheet(items: [u]) } }
-        }
+        .sheet(isPresented: Binding(get: { web.got != nil }, set: { if !$0 { web.got = nil } })) { if let u = web.got { ShareSheet(items: [u]) } }
+        .task { if !page.whole { await web.open(page) } }
+        .onDisappear { if !page.whole { web.view.loadHTMLString("", baseURL: nil) } } // the whole desktop stays as it is
     }
 }

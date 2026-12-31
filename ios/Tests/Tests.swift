@@ -23,6 +23,8 @@ final class Tests: XCTestCase {
     /// "Photos" or "Photos, Actions Menu", as this iOS likes it.
     var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents|Desktop)(,.*)?'")).firstMatch }
     func go(_ place: String) {
+        let icon = app.buttons["icon-" + place].firstMatch
+        if icon.waitForExistence(timeout: 15) { icon.tap(); sleep(1); return }
         let title = title
         XCTAssert(title.waitForExistence(timeout: 10), app.debugDescription)
         title.tap()
@@ -44,10 +46,13 @@ final class Tests: XCTestCase {
         let name = app.textFields["name"]; name.tap(); name.typeText("anna")
         let pass = app.secureTextFields["password"]; pass.tap(); pass.typeText("a long password")
         app.buttons["Log In"].tap()
-        let on = app.buttons["Turn On Backup"]
-        XCTAssert(on.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssert(app.buttons["icon-Photos"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         allow(["Not Now"]) // to save the password
         sleep(3) // its window fades away
+        shot("1b home")
+        go("Photos")
+        let on = app.buttons["Turn On Backup"]
+        XCTAssert(on.waitForExistence(timeout: 10), app.debugDescription)
         shot("2 welcome")
         on.tap()
         allow(["Allow Full Access", "Allow Access to All Photos"])
@@ -93,6 +98,7 @@ final class Tests: XCTestCase {
 
     func test2Smaller() {
         app.launch()
+        go("Photos")
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
         sleep(4)
         free("Keep small copies", "6 small copies")
@@ -100,12 +106,14 @@ final class Tests: XCTestCase {
 
     func test3Remove() {
         app.launch()
+        go("Photos")
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
         sleep(4)
         let n = app.buttons.matching(identifier: "photo").count
         free("Remove photos", "7 remove")
         app.terminate()
         app.launch()
+        go("Photos")
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30), "the library still shows them, from the NAS")
         sleep(5)
         shot("8 library from the NAS")
@@ -117,6 +125,7 @@ final class Tests: XCTestCase {
 
     func test4Files() {
         app.launch()
+        go("Photos")
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
         title.tap()
         sleep(1)
@@ -149,14 +158,28 @@ final class Tests: XCTestCase {
 
     func test7Desktop() {
         app.launch()
-        XCTAssert(app.buttons["Open Desktop"].firstMatch.waitForExistence(timeout: 20))
-        app.buttons["Open Desktop"].firstMatch.tap()
+        go("Web Desktop")
         let there = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Terminal'")).firstMatch.waitForExistence(timeout: 60)
         sleep(2)
         shot("18 desktop")
         XCTAssert(there, app.debugDescription)
-        app.buttons["Back to Photos"].firstMatch.tap()
-        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars.buttons["Done"].firstMatch.tap()
+        XCTAssert(app.buttons["icon-Notes"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// The NAS and the hub are gone.
+    func test8Offline() {
+        app.launch()
+        XCTAssert(app.buttons["icon-Photos"].firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        sleep(3)
+        XCTAssert(app.staticTexts["NAS not connected"].exists || app.buttons.matching(NSPredicate(format: "label CONTAINS 'NAS not connected'")).firstMatch.exists, app.debugDescription)
+        shot("19 home offline")
+        go("Photos")
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        sleep(2)
+        shot("20 photos offline")
+        app.buttons["Desktop"].firstMatch.tap()
+        XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 5))
     }
 
     func test6Word() {

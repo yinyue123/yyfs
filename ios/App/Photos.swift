@@ -19,11 +19,9 @@ struct PhotosView: View {
                 } else { grid }
             }
             .navigationTitle("Photos")
-            .switcher()
+            .switcher(home: !selecting)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if selecting { Button("Cancel") { selecting = false; chosen = [] } } else { Button { Router.shared.section = .desktop } label: { Image(systemName: Place.desktop.symbol) }.accessibilityLabel("Open Desktop") }
-                }
+                if selecting { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { selecting = false; chosen = [] } } }
                 if selecting {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Text(chosen.isEmpty ? "Select photos" : "\(chosen.count) selected").font(.subheadline.bold())

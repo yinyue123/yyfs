@@ -17,7 +17,7 @@ struct PhoneApp: App {
 }
 
 enum Place: String, CaseIterable, Identifiable {
-    case photos = "Photos", files = "Files", movies = "Movies", documents = "Documents", desktop = "Desktop"
+    case desktop = "Desktop", photos = "Photos", files = "Files", movies = "Movies", documents = "Documents"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -25,14 +25,14 @@ enum Place: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .movies: return "film"
         case .documents: return "doc.text"
-        case .desktop: return "macwindow"
+        case .desktop: return "square.grid.2x2"
         }
     }
 }
 
 final class Router: ObservableObject {
     static let shared = Router()
-    @AppStorage("section") var section = Place.photos { willSet { objectWillChange.send() } }
+    @Published var section = Place.desktop
     @Published var note: String? // something went wrong
     @Published var page: Page? // a document or movie of the web desktop
     @Published var movie: Node?
@@ -50,7 +50,7 @@ struct Root: View {
                 case .files: FilesView()
                 case .movies: MoviesView()
                 case .documents: DocumentsView()
-                case .desktop: DesktopView()
+                case .desktop: HomeView()
                 }
             }
         }
@@ -65,6 +65,7 @@ struct Root: View {
 /// The title at the top is the switch between the parts of the app.
 struct Switcher: ViewModifier {
     var parents: [(String, () -> Void)] = []
+    var home = true // the button at the top left
     @ObservedObject private var router = Router.shared
     @State private var account = false
     func body(content: Content) -> some View {
@@ -78,11 +79,12 @@ struct Switcher: ViewModifier {
                     ForEach(Place.allCases) { s in Label(s.rawValue, systemImage: s.symbol).tag(s) }
                 }
             }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { if home { Button { router.section = .desktop } label: { Image(systemName: Place.desktop.symbol) }.accessibilityLabel("Desktop") } } }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { account = true } label: { AccountMark() }.accessibilityLabel("Account and backup") } }
             .sheet(isPresented: $account) { AccountView() }
     }
 }
-extension View { func switcher(_ parents: [(String, () -> Void)] = []) -> some View { modifier(Switcher(parents: parents)) } }
+extension View { func switcher(_ parents: [(String, () -> Void)] = [], home: Bool = true) -> some View { modifier(Switcher(parents: parents, home: home)) } }
 
 /// The round picture with the progress of the backup around it, as in Apple's Photos.
 struct AccountMark: View {

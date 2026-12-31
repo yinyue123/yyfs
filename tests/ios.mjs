@@ -34,6 +34,7 @@ const ui = (name, what) => {
   return check(what, r.status === 0, (/error: [\s\S]{0,5000}/.exec(r.stdout)?.[0] ?? (r.stdout + r.stderr).slice(-3000)));
 };
 
+const log = async () => fs.writeFileSync(path.join(out, "nas.txt"), await nas("tail -60 /data/hub.log; tail -60 /data/nas.log").catch(() => vm.log().slice(-3000)));
 try {
   if (!(await soon(() => /test NAS is up/.test(vm.log()), 240000))) throw new Error("the VM does not start\n" + vm.log().slice(-3000));
   const env = { ...process.env, HOME: dir }, cli = (args, input) => { const r = spawnSync(b("yyfs-cli"), ["-c", f("client.ini"), ...args], { input, encoding: "utf8", env, timeout: 60000 }); return r.stdout + r.stderr; };
@@ -72,8 +73,9 @@ try {
   ui("test6Word", "edits a Word document");
   check("the changed document is on the NAS", await soon(async () => (await nas("sha1sum < Documents/Letter.docx")) !== before && /Phone/.test(await nas("unzip -p Documents/Letter.docx word/document.xml")), 15000), await nas("ls -l Documents"));
   ui("test7Desktop", "shows the web desktop, logged in");
-} catch (e) { failed++; console.log("FAIL", e.stack, e.stderr ?? ""); }
-fs.writeFileSync(path.join(out, "nas.txt"), await nas("tail -60 /data/hub.log; tail -60 /data/nas.log").catch(() => vm.log().slice(-3000)));
+  await log(); vm.kill("SIGKILL"); await sleep(1000);
+  ui("test8Offline", "shows the home screen and photos when the NAS cannot be reached");
+} catch (e) { failed++; console.log("FAIL", e.stack, e.stderr ?? ""); await log(); }
 if (sim) try { fs.writeFileSync(path.join(out, "app.txt"), simctl("spawn", sim, "log", "show", "--last", "30m", "--style", "compact", "--predicate", 'process == "yyfs"').split("\n").slice(-1500).join("\n")); const crash = path.join(process.env.HOME, "Library/Logs/DiagnosticReports"); for (const c of fs.readdirSync(crash).filter((x) => /^yyfs/.test(x))) fs.copyFileSync(path.join(crash, c), path.join(out, c)); } catch { /* nothing to see */ }
 if (sim) spawnSync("xcrun", ["simctl", "shutdown", sim]);
 vm.kill("SIGKILL"); web.close(); fs.rmSync(dir, { recursive: true, force: true });

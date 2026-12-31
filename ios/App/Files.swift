@@ -110,7 +110,7 @@ struct Folder: View {
         .refreshable { await nas.load() }
         .searchable(text: $search)
         .navigationTitle(path == "/" ? "Files" : trash ? "Trash" : (path as NSString).lastPathComponent)
-        .switcher(parents)
+        .switcher(parents, home: path == "/")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
