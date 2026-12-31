@@ -146,13 +146,16 @@ struct LoginView: View {
                 if !why.isEmpty { Text(why).foregroundStyle(.red) }
                 Section {
                     Button { Task { await go() } } label: { HStack { Spacer(); if busy { ProgressView() } else { Text("Log In").bold() }; Spacer() } }
-                        .disabled(busy || (needCode ? code.isEmpty : hub.isEmpty || name.isEmpty || password.isEmpty))
+                        .disabled(busy || missing)
                     if needCode { Button("Back") { (needCode, code, why) = (false, "", "") } }
                 }
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .scrollDismissesKeyboard(.interactively)
+            .submitLabel(.go).onSubmit { if !busy && !missing { Task { await go() } } }
         }
     }
+    private var missing: Bool { needCode ? code.isEmpty : hub.isEmpty || name.isEmpty || password.isEmpty }
     private func go() async {
         (busy, why) = (true, "")
         switch await Nas.shared.login(hub: hub.trimmingCharacters(in: .whitespaces), name: name.trimmingCharacters(in: .whitespaces), password: password, code: code) {

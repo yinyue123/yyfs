@@ -61,7 +61,7 @@ final class Tests: XCTestCase {
             }
             XCTAssertEqual(f.value as? String, want)
         }
-        app.buttons["Log In"].tap()
+        clear.tap(); clear.typeText("\n") // the keyboard may cover the button
         XCTAssert(app.buttons["icon-Photos"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         allow(["Not Now"]) // to save the password
         sleep(3) // its window fades away
