@@ -40,7 +40,8 @@ jobs:
           for p in yyfs yyfsd yyfs-hub yyfs-cli; do echo $p; if ldd "$(command -v $p)" | grep "not found"; then exit 1; fi; done
           u=$(yyfs 2>&1 || true); [[ "$u" == "usage: yyfs"* ]]; u=$(yyfsd -h 2>&1 || true); [[ "$u" == "usage: yyfsd"* ]]
           printf '[server]\nhost = localhost\nstate_dir = /tmp/hub\n' > /tmp/hub.ini
-          echo "a long password" | yyfs-hub -c /tmp/hub.ini adduser anna | grep -q otpauth
+          echo "a long password" | yyfs-hub -c /tmp/hub.ini adduser anna
+          u=$(yyfs-hub -c /tmp/hub.ini twostep anna on); [[ "$u" == *otpauth* ]]
         shell: bash
 
   mac:
