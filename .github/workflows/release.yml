@@ -53,8 +53,17 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: mac, path: p, retention-days: 1 }
 
+  iphone:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: xcodebuild build -project ios/yyfs.xcodeproj -target yyfs -configuration Release -sdk iphoneos MARKETING_VERSION="${GITHUB_REF_NAME#v}" SYMROOT="$PWD/build/ios-device" OBJROOT="$PWD/build/ios-device/obj" CODE_SIGNING_ALLOWED=NO > build.txt 2>&1 || { tail -60 build.txt; exit 1; }
+      - run: mkdir -p p build/Payload && cp -R build/ios-device/Release-iphoneos/yyfs.app build/Payload/ && (cd build && zip -qry "../p/yyfs-${GITHUB_REF_NAME#v}-iphone-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v5
+        with: { name: iphone, path: p, retention-days: 1 }
+
   release:
-    needs: [try, mac]
+    needs: [try, mac, iphone]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
@@ -62,6 +71,6 @@ jobs:
       - uses: actions/download-artifact@v5
         with: { path: got }
       - run: |
-          mkdir p; cp got/deb-*/*.deb got/mac/*.zip p/; cd p; sha256sum * > SHA256SUMS; cat SHA256SUMS
+          mkdir p; cp got/deb-*/*.deb got/mac/*.zip got/iphone/*.ipa p/; cd p; sha256sum * > SHA256SUMS; cat SHA256SUMS
           gh release create "$GITHUB_REF_NAME" * --verify-tag --prerelease --title "yyfs $GITHUB_REF_NAME" --notes-file ../packaging/notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

@@ -96,7 +96,8 @@ File counts are estimates, headers included. Third-party libraries are not count
    - Done: block sync, cache, working offline, and the Linux app as a program for the terminal (`yyfs login`, `mount`, `status`).
    - Done: the Mac app with the folder in the Finder. Still missing there: the limits of 1 GB and 7 days (macOS decides), a developer certificate, tests on Intel.
    - Next: backup to another client, old versions, and the Linux settings window.
-4. The phones: iPhone (shares its Swift code with the Mac app) and Android, with photo backup and movies.
+4. The phones: iPhone and Android, with photo backup and movies.
+   - Written: the iPhone app (`ios/`): photo backup, one library, freeing up space, files, movies, and documents in the web editors. Missing: albums, the Files app of iOS, uploads by iOS while the app is closed (that needs a web address to send to, so photos would pass through the hub unencrypted).
 5. The Windows client. All six platforms are part of the plan; until its app is ready, each uses the web client.
 
 ## Not included

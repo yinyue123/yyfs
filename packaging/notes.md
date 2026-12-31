@@ -6,6 +6,7 @@ The first packages of yyfs, for trying it out. Keep another copy of files that m
 | `yyfsd_…deb` | the NAS |
 | `yyfs_…deb` | a Linux computer: your files as a folder |
 | `yyfs-…-mac.zip` | a Mac with macOS 13 or later, Apple silicon or Intel |
+| `yyfs-…-iphone-unsigned.ipa` | an iPhone with iOS 17 or later; has to be signed with your Apple ID first, see the README |
 
 `amd64` is for Intel and AMD, `arm64` for ARM. The packages are for Debian 12 or later and Ubuntu 24.04 or later. Example settings are in `/usr/share/doc/yyfs-hub` and `/usr/share/doc/yyfsd`; the README says how to set everything up.
 

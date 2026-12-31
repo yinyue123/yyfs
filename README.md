@@ -88,6 +88,14 @@ macOS decides how long it keeps copies of files, so the cache settings below do 
 
 GitHub Actions builds the app and tests it on a Mac against a real hub and NAS, which run in a small Linux VM (`tests/mac.mjs`, `tests/vm/`).
 
+### The iPhone app
+
+Photos, files, movies and Word, Excel and PowerPoint documents in one app, for iOS 17 or later. The title at the top switches between them.
+
+Photos and videos go to `Photos/<year>/<month>` on the NAS by themselves, in full quality, and show in one library with what is already there. "Free Up iPhone Space" in the account page then replaces them on the phone by small copies, or removes them. Before that the NAS reads its copy from the disk and compares it. iOS decides when an app may work in the background, so keep yyfs open for the first backup.
+
+Apple lets an iPhone run only apps that are signed for it. On a Mac with Xcode: open `ios/yyfs.xcodeproj`, choose your Apple ID as the team under Signing & Capabilities and a bundle identifier of your own, connect the iPhone and press Run. With a free Apple ID the app has to be installed again every 7 days; with a paid developer account it lasts, and TestFlight can give it to others. `yyfs-…-iphone-unsigned.ipa` in Releases is the same app for tools that sign it with your Apple ID.
+
 ### The folder on a Linux computer
 
 ```sh

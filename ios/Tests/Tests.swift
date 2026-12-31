@@ -41,9 +41,9 @@ final class Tests: XCTestCase {
         let name = app.textFields["name"]; name.tap(); name.typeText("anna")
         let pass = app.secureTextFields["password"]; pass.tap(); pass.typeText("a long password")
         app.buttons["Log In"].tap()
-        allow(["Not Now"], for: 4) // to save the password
         let on = app.buttons["Turn On Backup"]
         XCTAssert(on.waitForExistence(timeout: 30), app.debugDescription)
+        allow(["Not Now"]) // to save the password
         shot("2 welcome")
         on.tap()
         allow(["Allow Full Access", "Allow Access to All Photos"])

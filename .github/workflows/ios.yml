@@ -20,23 +20,6 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: vm, path: build/vm, retention-days: 1 }
 
-  build: # for a real iPhone; whoever installs it signs it
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build
-        run: |
-          mkdir -p out-ci && (sw_vers; xcodebuild -version) | tee out-ci/machine.txt
-          set -o pipefail; xcodebuild build -project ios/yyfs.xcodeproj -target yyfs -configuration Release -sdk iphoneos SYMROOT="$PWD/build/ios-device" OBJROOT="$PWD/build/ios-device/obj" CODE_SIGNING_ALLOWED=NO 2>&1 | tee out-ci/device.txt | grep -E 'error|warning: .*(ios/|deprecated)|BUILD' || { tail -60 out-ci/device.txt; exit 1; }
-          grep -q 'BUILD SUCCEEDED' out-ci/device.txt
-        shell: bash
-      - name: Pack
-        run: mkdir -p build/Payload && cp -R build/ios-device/Release-iphoneos/yyfs.app build/Payload/ && lipo -info build/Payload/yyfs.app/yyfs && ls -l build/Payload/yyfs.app && (cd build && zip -qry ../out-ci/yyfs-iphone-unsigned.ipa Payload)
-      - uses: actions/upload-artifact@v5
-        if: always()
-        with: { name: iphone, path: out-ci, retention-days: 14 }
-
   simulator:
     needs: nas
     runs-on: macos-26
@@ -47,10 +30,15 @@ jobs:
         with: { name: vm, path: build/vm }
       - name: Build
         run: |
-          mkdir -p out-ci; make -j4 build/yyfs-cli > /dev/null
+          mkdir -p out-ci; (sw_vers; xcodebuild -version) | tee out-ci/machine.txt; make -j4 build/yyfs-cli > /dev/null
           set -o pipefail; xcodebuild build-for-testing -project ios/yyfs.xcodeproj -scheme yyfs -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios 2>&1 | tee out-ci/build.txt | grep -E 'error|BUILD' || { tail -60 out-ci/build.txt; exit 1; }
           grep -q 'BUILD SUCCEEDED' out-ci/build.txt
         shell: bash
+      - name: Build for a real iPhone; whoever installs it signs it
+        run: |
+          xcodebuild build -project ios/yyfs.xcodeproj -target yyfs -configuration Release -sdk iphoneos SYMROOT="$PWD/build/ios-device" OBJROOT="$PWD/build/ios-device/obj" CODE_SIGNING_ALLOWED=NO > out-ci/device.txt 2>&1 || { grep -E 'error' out-ci/device.txt; tail -40 out-ci/device.txt; exit 1; }
+          mkdir -p build/Payload; cp -R build/ios-device/Release-iphoneos/yyfs.app build/Payload/; lipo -info build/Payload/yyfs.app/yyfs; ls -l build/Payload/yyfs.app
+          cd build && zip -qry ../out-ci/yyfs-iphone-unsigned.ipa Payload
       - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q qemu > /dev/null
       - name: Use it
         run: set -o pipefail; node tests/ios.mjs 2>&1 | tee out-ci/ios.txt

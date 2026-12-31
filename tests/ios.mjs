@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { nas, startVm } from "./vm/vm.mjs";
@@ -14,7 +15,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(detail).slice(0, 6000)}`); return ok; };
 const soon = async (fn, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(500)) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } } return false; };
 const sh = (c, ...a) => execFileSync(c, a, { encoding: "utf8", maxBuffer: 1e9, stdio: ["ignore", "pipe", "pipe"] }), simctl = (...a) => sh("xcrun", "simctl", ...a);
-const put = async (file, to) => { const t = fs.readFileSync(file).toString("base64").replace(/.{1,76}/g, "$&\n"); await nas(`base64 -d > '${to}' <<'X'\n${t}X`); };
+const web = http.createServer((q, r) => fs.createReadStream(path.join(root, decodeURIComponent(q.url))).on("error", () => r.destroy()).pipe(r)).listen(18199, "127.0.0.1"); // 10.0.2.2 for the VM
+const put = async (file, to) => { const o = await nas(`wget -q -O '${to}' 'http://10.0.2.2:18199/${path.relative(root, file)}'; sha1sum < '${to}'`); if (!o.includes(sha(file))) throw new Error(`cannot copy ${file}: ${o}`); };
 const sha = (p) => createHash("sha1").update(fs.readFileSync(p)).digest("hex");
 fs.mkdirSync(out, { recursive: true });
 
@@ -44,7 +46,6 @@ try {
   await nas("echo 'hello from the NAS' > Documents/note.txt");
   await put(sample("movies/tidal.mp4"), "Movies/Tidal.mp4");
   await put(path.join(root, "tests/letter.docx"), "Documents/Letter.docx");
-  check("files are there to look at", (await nas("sha1sum < Movies/Tidal.mp4")).startsWith(sha(sample("movies/tidal.mp4"))));
 
   // --- a new iPhone with photos on it
   const all = JSON.parse(simctl("list", "devices", "available", "-j")).devices, phones = Object.entries(all).filter(([k]) => /iOS/.test(k)).sort(([a], [c]) => c.localeCompare(a, "en", { numeric: true })).flatMap(([, v]) => v).filter((d) => /^iPhone \d+( Pro)?$/.test(d.name));
@@ -75,6 +76,6 @@ try {
 fs.writeFileSync(path.join(out, "nas.txt"), await nas("tail -60 /data/hub.log; tail -60 /data/nas.log").catch(() => vm.log().slice(-3000)));
 if (sim) try { fs.writeFileSync(path.join(out, "app.txt"), simctl("spawn", sim, "log", "show", "--last", "30m", "--style", "compact", "--predicate", 'process == "yyfs"').split("\n").slice(-1500).join("\n")); const crash = path.join(process.env.HOME, "Library/Logs/DiagnosticReports"); for (const c of fs.readdirSync(crash).filter((x) => /^yyfs/.test(x))) fs.copyFileSync(path.join(crash, c), path.join(out, c)); } catch { /* nothing to see */ }
 if (sim) spawnSync("xcrun", ["simctl", "shutdown", sim]);
-vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
+vm.kill("SIGKILL"); web.close(); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
