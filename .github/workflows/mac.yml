@@ -1,5 +1,5 @@
 # Builds the Mac app and tests it on a Mac, against a hub and NAS in a small Linux VM.
-# Minutes on a Mac count ten times in private repositories, so this runs only when something it needs has changed.
+# Runs only when something it needs has changed.
 name: mac
 on:
   workflow_dispatch:
@@ -45,20 +45,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: mac, path: out-ci, retention-days: 14 }
-
-  report: # the results as text on the branch ci-results, so that they can be read with git alone
-    needs: [nas, mac]
-    if: always()
-    runs-on: ubuntu-24.04
-    permissions: { contents: write }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: mac, path: results }
-      - run: |
-          mkdir -p results; rm -f results/*.zip
-          echo "commit ${{ github.sha }} run ${{ github.run_id }} nas=${{ needs.nas.result }} mac=${{ needs.mac.result }}" > results/summary.txt
-          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout --orphan ci-results; git rm -rfq --cached .; git add -f results; git commit -qm "Results of ${{ github.sha }}"
-          git push -f origin ci-results
