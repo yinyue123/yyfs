@@ -255,10 +255,16 @@ async function main() {
     } else console.log("skip BitTorrent: no transmission-daemon");
 
     // --- settings and the line
-    await page.click('[aria-label^="Connected"]');
+    await page.click('.line-m > button'); await sleep(2300);
+    check("the icon in the menu bar says how it is connected", /Direct/.test(await page.$eval(".line-m > button", (e) => e.innerText)) && /Connected: Direct[^]*Delay[^]*ms/.test(await page.$eval(".line-pop", (e) => e.innerText)), await page.$eval(".line-pop", (e) => e.innerText)); await shot("8-line-direct");
+    fs.writeFileSync(D("Documents/big.bin"), randomBytes(60e6)); own(disk);
+    let top = 0; const go = page.evaluate(async () => { for (let i = 0; i < 1; i++) await fetch("/nas/file/Documents/big.bin?v=1&type=application/octet-stream").then((r) => r.arrayBuffer()).catch(() => {}); });
+    for (let i = 0; i < 30; i++) { top = Math.max(top, +(/↓ ([\d.]+) MB/.exec(await page.$eval(".line-s", (e) => e.innerText))?.[1] ?? 0)); if (i === 12) await shot("8-line-speed"); await sleep(100); } await Promise.race([go, sleep(15000)]);
+    check(`and how fast it is (${top} MB/s)`, top >= 1); check("which goes back to nothing", await soon(async () => /↓ 0 KB/.test(await page.$eval(".line-s", (e) => e.innerText)), 8000)); fs.rmSync(D("Documents/big.bin"));
+    await byText("Connection Settings…", ".line-pop button");
     check("Settings shows the connection", (await see("Your own TURN servers")) && (await see("Always use a TURN server")));
     await label("Always use a TURN server");
-    check("switches to TURN and back while in use", (await page.waitForSelector('[aria-label^="Connected: Relay"]', { timeout: 15000 }).then(() => true, () => false)) && (await label("Always use a TURN server"), await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 15000 }).then(() => true, () => false)));
+    check("switches to TURN and back while in use", (await page.waitForSelector('[aria-label^="Connected: Relay"]', { timeout: 15000 }).then(() => true, () => false)) && (await page.click(".line-m > button"), await sleep(2300), await shot("8-line-relay"), /^Relay/.test(await page.$eval(".line-m > button", (e) => e.innerText.trim())) && /Over/.test(await page.$eval(".line-pop", (e) => e.innerText))) && (await page.keyboard.press("Escape"), true) && (await label("Always use a TURN server"), await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 15000 }).then(() => true, () => false)));
     await shot("8-settings");
     nas.kill("SIGKILL");
     check("notices when the NAS goes away", await page.waitForSelector(".xfers", { timeout: 40000 }).then(() => true, () => false));
@@ -272,6 +278,7 @@ async function main() {
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await page.reload();
     await page.waitForSelector(".is-phone", { timeout: 20000 }); await sleep(800); await shot("9-phone");
     check("works in the phone layout", !!(await page.$(".is-phone")));
+    await page.click('.status [aria-label="Control Center"]'); await sleep(2300); check("its Control Center shows the connection", /Direct[^]*Download[^]*KB/.test(await page.$eval(".cc-line", (e) => e.innerText).catch(() => ""))); await shot("9-phone-line");
 
     // --- notes are files, which the phone app shows too
     await page.setViewport({ width: 1360, height: 850 });

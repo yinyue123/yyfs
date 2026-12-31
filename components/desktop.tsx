@@ -7,7 +7,7 @@ import { isRemote, useCanUse, useNas } from "@/lib/nas";
 import { showMenu, useSettings, useWM, type MenuItem } from "@/lib/store";
 import { AppIcon } from "./icons";
 import { SoftwareIcons } from "./software";
-import { phaseLabel } from "./Connection";
+import { LineMenu } from "./Connection";
 import { cx } from "./ui";
 
 export function useNow(ms = 1000) {
@@ -19,7 +19,7 @@ export const useTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-d
 export const useOnline = () => useSyncExternalStore((cb) => { addEventListener("online", cb); addEventListener("offline", cb); return () => { removeEventListener("online", cb); removeEventListener("offline", cb); }; }, () => navigator.onLine, () => true);
 
 export function MenuBar() {
-  const wm = useWM(), now = useNow(), time = useTime(now), browser = useOnline(), phase = useNas((s) => s.phase), path = useNas((s) => s.path), online = isRemote() ? phase === "online" : browser, link = isRemote() ? phaseLabel(phase, path) : online ? "Connected" : "Offline", tz = useSettings((s) => s.tz) || undefined;
+  const wm = useWM(), now = useNow(), time = useTime(now), browser = useOnline(), remote = useNas((s) => s.phase !== "probing" && s.phase !== "demo"), link = browser ? "Connected" : "Offline", tz = useSettings((s) => s.tz) || undefined;
   const win = wm.wins.find((w) => w.id === wm.focused), app: AppId = win?.app ?? "files", name = app === "web" ? win?.title ?? "Web App" : APPS[app].name;
   const [open, setOpen] = useState(-1);
   const sizing = (label: string, m: "full" | "left" | "right"): MenuItem => ({ label, disabled: !win, checked: win?.max === m, onClick: () => win && wm.setMax(win.id, m) });
@@ -41,7 +41,7 @@ export function MenuBar() {
         {menus.map(([l, , label], i) => <button type="button" key={i} aria-label={label} aria-haspopup="menu" aria-expanded={open === i} onClick={(e) => (open === i ? useWM.setState({ menu: null }) : drop(i, e.currentTarget))} onPointerEnter={(e) => open >= 0 && open !== i && drop(i, e.currentTarget)}>{l}</button>)}
       </nav>
       <div>
-        <button type="button" aria-label={link} title={link} onClick={() => wm.open("settings", { section: "network" })}>{online ? <Wifi size={16} /> : <WifiOff size={16} />}</button>
+        {remote ? <LineMenu /> : <button type="button" aria-label={link} title={link} onClick={() => wm.open("settings", { section: "network" })}>{browser ? <Wifi size={16} /> : <WifiOff size={16} />}</button>}
         <button type="button" aria-label="Search" title="Search (Ctrl K)" onClick={() => useWM.setState({ spotlight: true })}><Search size={15} /></button>
         <button type="button" aria-label="Control Center" onClick={() => useWM.setState((s) => ({ control: !s.control }))} data-control><SlidersHorizontal size={15} /></button>
         <button type="button" className="clock" onClick={() => useWM.setState((s) => ({ control: !s.control }))} data-control>{now.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: tz })}&ensp;{time}</button>

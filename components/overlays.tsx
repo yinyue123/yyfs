@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { APPS, APP_IDS, type AppId } from "@/apps/meta";
 import { baseName, dirName, ext, fmtDate, fmtSize, kindOf, useFs, visible } from "@/lib/fs";
 import { openPath } from "@/lib/open";
-import { useCanUse } from "@/lib/nas";
+import { isRemote, useCanUse } from "@/lib/nas";
+import { LineInfo } from "./Connection";
 import { ACCENTS, useDark, usePool, useSettings, useViewport, useWM, WALLPAPERS } from "@/lib/store";
 import { AppIcon, FileIcon } from "./icons";
 import { SoftIcon } from "./software";
@@ -73,6 +74,7 @@ export function ControlCenter() {
   }, []);
   return (
     <div className="cc" role="dialog" aria-label="Control Center" ref={ref}>
+      {v.mobile && isRemote() && <button type="button" className="cc-line" onClick={() => { useWM.setState({ control: false }); wm.open("settings", { section: "network" }); }}><LineInfo alone /></button>}
       <div className="cc-tiles">
         <button type="button" aria-pressed={dark} onClick={() => st.set({ theme: dark ? "light" : "dark" })}><span>{dark ? <Moon size={18} /> : <Sun size={18} />}</span>{dark ? "Dark" : "Light"}</button>
         {v.mobile ? <button type="button" aria-pressed={st.ball} onClick={() => st.set({ ball: !st.ball })}><span><Circle size={18} /></span>Floating ball</button>

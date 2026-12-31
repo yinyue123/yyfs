@@ -16,6 +16,8 @@ type State = {
   phase: Phase; user: string; nas: string; version: string;
   /** How the data travels: direct, relay/udp, relay/tcp or relay/tls. */
   path: string; relay: string; rtt: number;
+  /** Bytes per second between this page and the NAS now. */
+  down: number; upward: number;
   /** TURN servers to choose from, and the one chosen ("" = automatic). */
   choices: string[]; turn: string; relayOnly: boolean;
   /** Only the owner gets the terminal and can invite others. */
@@ -24,7 +26,7 @@ type State = {
 };
 const CHOICE = "yyfs-connection";
 const stored = (): { turn: string; relayOnly: boolean } => { try { return { turn: "", relayOnly: false, ...JSON.parse(localStorage.getItem(CHOICE) ?? "{}") }; } catch { return { turn: "", relayOnly: false }; } };
-export const useNas = create<State>(() => ({ phase: "probing", user: "", nas: "", version: "", path: "", relay: "", rtt: 0, choices: [], turn: "", relayOnly: false, owner: false, device: "", members: [], invited: [], total: 0, free: 0, transfers: [] }));
+export const useNas = create<State>(() => ({ phase: "probing", user: "", nas: "", version: "", path: "", relay: "", rtt: 0, down: 0, upward: 0, choices: [], turn: "", relayOnly: false, owner: false, device: "", members: [], invited: [], total: 0, free: 0, transfers: [] }));
 const set = useNas.setState, get = useNas.getState;
 export const isRemote = () => !["probing", "demo"].includes(get().phase);
 
@@ -284,6 +286,20 @@ export async function refreshPath() {
   if (get().phase !== "online") return;
   const d = await send("info", {}).catch(() => null);
   if (d) set({ path: d.path as string, relay: d.relay as string, rtt: d.rtt_ms as number });
+}
+/** Measures the speed while someone looks at it. */
+export function watchSpeed() {
+  let last: { p: RTCPeerConnection; at: number; down: number; up: number } | null = null;
+  const t = setInterval(async () => {
+    const p = pc, now = { down: 0, up: 0 };
+    if (!p || get().phase !== "online" || document.visibilityState !== "visible") { last = null; if (get().down || get().upward) set({ down: 0, upward: 0 }); return; }
+    const stats = await p.getStats().catch(() => null), at = performance.now();
+    if (!stats || p !== pc) return;
+    stats.forEach((s) => { if (s.type === "candidate-pair") { now.down += s.bytesReceived ?? 0; now.up += s.bytesSent ?? 0; } });
+    if (last?.p === p && at > last.at) { const s = (at - last.at) / 1000; set({ down: Math.max(0, (now.down - last.down) / s), upward: Math.max(0, (now.up - last.up) / s) }); }
+    last = { p, at, ...now };
+  }, 1000);
+  return () => clearInterval(t);
 }
 /** Another TURN server, or none in particular; without interrupting anything. */
 export function setTurn(turn: string, relayOnly: boolean) {

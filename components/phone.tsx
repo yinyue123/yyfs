@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { APPS, type AppId } from "@/apps/meta";
 import { pinItem, usePinned } from "@/lib/dock";
 import { fmtSize } from "@/lib/fs";
-import { useCanUse } from "@/lib/nas";
+import { useCanUse, useNas } from "@/lib/nas";
 import { showMenu, usePool, useSettings, useViewport, useWM } from "@/lib/store";
+import { LineIcon } from "./Connection";
 import { useNow, useOnline, useTime } from "./desktop";
 import { AppIcon } from "./icons";
 import { SoftwareIcons, TraySoftware, WinIcon } from "./software";
@@ -19,12 +20,12 @@ function useBattery() {
   return l;
 }
 export function StatusBar({ light }: { light: boolean }) {
-  const time = useTime(useNow()), online = useOnline(), bat = useBattery();
+  const time = useTime(useNow()), online = useOnline(), remote = useNas((s) => s.phase !== "probing" && s.phase !== "demo"), bat = useBattery();
   const B = bat === null ? null : bat > 0.7 ? BatteryFull : bat > 0.25 ? BatteryMedium : BatteryLow;
   return (
     <div className={cx("status", light && "light")}>
       <time>{time}</time>
-      <button type="button" aria-label="Control Center" data-control onClick={() => useWM.setState((s) => ({ control: !s.control }))}>{online ? <Wifi size={17} strokeWidth={2.4} /> : <WifiOff size={17} />}{B && <B size={23} />}</button>
+      <button type="button" aria-label="Control Center" data-control onClick={() => useWM.setState((s) => ({ control: !s.control }))}>{remote ? <LineIcon size={20} /> : online ? <Wifi size={17} strokeWidth={2.4} /> : <WifiOff size={17} />}{B && <B size={23} />}</button>
     </div>
   );
 }
