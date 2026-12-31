@@ -41,8 +41,7 @@ try {
   cli(["login", "http://localhost:18190", "anna"], "a long password\n");
   const code = /yyfsd pair (\S+) (\S+)/.exec(cli(["code", "home"])), paired = await nas(`/yyfsd -c /data/nas.ini pair ${code[1]} ${code[2]} && touch /data/run`);
   check("the NAS is ready", await soon(async () => /online/.test(await nas("cat /data/hub.log")), 30000), paired);
-  cli(["test", "home"]); // makes the folders
-  await soon(async () => /Documents/.test(await nas("ls")), 20000);
+  await nas("mkdir -p /data/files/anna/Movies /data/files/anna/Documents"); // the others come with the first visit
   await nas("echo 'hello from the NAS' > Documents/note.txt");
   await put(sample("movies/tidal.mp4"), "Movies/Tidal.mp4");
   await put(path.join(root, "tests/letter.docx"), "Documents/Letter.docx");

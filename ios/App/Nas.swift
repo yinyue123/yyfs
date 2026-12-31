@@ -236,7 +236,7 @@ final class Nas: ObservableObject {
 
     func call(_ type: String, _ d: [String: Any]) async throws {
         let j = String(decoding: try JSONSerialization.data(withJSONObject: d), as: UTF8.self)
-        try await Self.run { try Self.ask { phone_call(type, j, $0, $1) } }
+        _ = try await Self.run { try Self.ask { phone_call(type, j, $0, $1) } }
     }
 
     func free(_ folder: String, _ name: String) -> String {
@@ -293,7 +293,7 @@ final class Nas: ObservableObject {
         defer { try? FileManager.default.removeItem(at: part) }
         let h = try FileHandle(forWritingTo: part)
         defer { try? h.close() }
-        try await Self.run { try Self.ask { phone_fetch(n.path, h.fileDescriptor, $0, $1) } }
+        _ = try await Self.run { try Self.ask { phone_fetch(n.path, h.fileDescriptor, $0, $1) } }
         try? FileManager.default.removeItem(at: u)
         try FileManager.default.moveItem(at: part, to: u)
         return u
