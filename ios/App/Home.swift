@@ -19,17 +19,18 @@ struct HomeView: View {
         App(name: "Files", symbol: "folder.fill", colors: [.cyan, .blue], open: go(.files)),
         App(name: "Movies", symbol: "play.rectangle.fill", colors: [.purple, .indigo], open: go(.movies)),
         App(name: "Documents", symbol: "doc.text.fill", colors: [.teal, .green], open: go(.documents)),
+        App(name: "Preview", symbol: "doc.viewfinder.fill", colors: [.red, .pink], open: go(.preview)),
+        App(name: "Notes", symbol: "note.text", colors: [.yellow, .orange], open: go(.notes)),
+        App(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", colors: [.indigo, Color(red: 0.1, green: 0.1, blue: 0.3)], open: go(.code)),
+        App(name: "Settings", symbol: "gearshape.fill", colors: [.gray, Color(white: 0.35)], open: go(.settings)),
     ]
     /// Pages of the web desktop.
     private static let pages: [App] = [
         App(name: "Word", symbol: "w.square.fill", colors: [.blue, .indigo], open: web("word")),
         App(name: "Excel", symbol: "tablecells.fill", colors: [.green, Color(red: 0, green: 0.4, blue: 0.25)], open: web("excel")),
         App(name: "PowerPoint", symbol: "chart.pie.fill", colors: [.orange, .red], open: web("ppt")),
-        App(name: "Notes", symbol: "note.text", colors: [.yellow, .orange], open: web("notes")),
         App(name: "Downloads", symbol: "arrow.down.circle.fill", colors: [.mint, .green], open: web("downloads")),
         App(name: "Terminal", symbol: "terminal.fill", colors: [Color(white: 0.3), .black], open: web("terminal")),
-        App(name: "Code", symbol: "chevron.left.forwardslash.chevron.right", colors: [.indigo, Color(red: 0.1, green: 0.1, blue: 0.3)], open: web("code")),
-        App(name: "Settings", symbol: "gearshape.fill", colors: [.gray, Color(white: 0.35)], open: web("settings")),
         App(name: "Web Desktop", symbol: "macwindow", colors: [.pink, .purple], open: web(nil)),
     ]
 

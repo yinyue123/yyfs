@@ -42,9 +42,11 @@ try {
   cli(["login", "http://localhost:18190", "anna"], "a long password\n");
   const code = /yyfsd pair (\S+) (\S+)/.exec(cli(["code", "home"])), paired = await nas(`/yyfsd -c /data/nas.ini pair ${code[1]} ${code[2]} && touch /data/run`);
   check("the NAS is ready", await soon(async () => /online/.test(await nas("cat /data/hub.log")), 30000), paired);
-  await nas("mkdir -p /data/files/anna/Movies /data/files/anna/Documents"); // the others come with the first visit
+  await nas("mkdir -p /data/files/anna/Movies /data/files/anna/Documents /data/files/anna/Projects"); // the others come with the first visit
   await nas("echo 'hello from the NAS' > Documents/note.txt");
   await put(sample("movies/tidal.mp4"), "Movies/Tidal.mp4");
+  await nas("printf 'def hello():\\n    return 42  # an answer\\n' > Projects/hello.py");
+  await put(sample("docs/lakeside-weekend.pdf"), "Documents/Lake.pdf");
   await put(path.join(root, "tests/letter.docx"), "Documents/Letter.docx");
 
   // --- a new iPhone with photos on it
@@ -73,6 +75,11 @@ try {
   ui("test6Word", "edits a Word document");
   check("the changed document is on the NAS", await soon(async () => (await nas("sha1sum < Documents/Letter.docx")) !== before && /Phone/.test(await nas("unzip -p Documents/Letter.docx word/document.xml")), 15000), await nas("ls -l Documents"));
   ui("test7Desktop", "shows the web desktop, logged in");
+  ui("test9Notes", "writes a note, edits a program, shows a PDF");
+  check("the note is a file on the NAS", /milk and bread/.test(await nas("cat Documents/Notes/*.md")), await nas("ls -l Documents/Notes"));
+  const py = await nas("cat Projects/hello.py"); check("the program was changed, nothing lost", py.includes("# phone") && py.includes("return 42"), py);
+  check("and there are no conflicts", !/conflict/.test(await nas("ls Projects Documents/Notes")), await nas("ls Projects Documents/Notes"));
+  ui("testASettings", "has settings");
   await log(); vm.kill("SIGKILL"); await sleep(1000);
   ui("test8Offline", "shows the home screen and photos when the NAS cannot be reached");
 } catch (e) { failed++; console.log("FAIL", e.stack, e.stderr ?? ""); await log(); }

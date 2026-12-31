@@ -21,7 +21,7 @@ final class Tests: XCTestCase {
         }
     }
     /// "Photos" or "Photos, Actions Menu", as this iOS likes it.
-    var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents|Desktop)(,.*)?'")).firstMatch }
+    var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents|Desktop|Preview|Notes|Code|Settings)(,.*)?'")).firstMatch }
     func go(_ place: String) {
         let icon = app.buttons["icon-" + place].firstMatch
         if icon.waitForExistence(timeout: 15) { icon.tap(); sleep(1); return }
@@ -139,7 +139,7 @@ final class Tests: XCTestCase {
         let note = app.buttons["note.txt"].firstMatch
         XCTAssert(note.waitForExistence(timeout: 10), app.debugDescription)
         note.tap()
-        let there = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'hello from' OR value CONTAINS 'hello from'")).firstMatch.waitForExistence(timeout: 25)
+        let there = app.textViews.matching(NSPredicate(format: "value CONTAINS 'hello from'")).firstMatch.waitForExistence(timeout: 25)
         shot("12 look")
         XCTAssert(there, app.debugDescription)
     }
@@ -164,7 +164,43 @@ final class Tests: XCTestCase {
         shot("18 desktop")
         XCTAssert(there, app.debugDescription)
         app.navigationBars.buttons["Done"].firstMatch.tap()
-        XCTAssert(app.buttons["icon-Notes"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func test9Notes() {
+        app.launch()
+        go("Notes")
+        app.buttons["New note"].firstMatch.tap()
+        let t = app.textViews["text"].firstMatch
+        XCTAssert(t.waitForExistence(timeout: 10), app.debugDescription)
+        sleep(1)
+        t.tap(); t.typeText("Shopping\nmilk and bread")
+        XCTAssert(app.staticTexts["Saved"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("21 note")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssert(app.staticTexts["Shopping"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("22 notes")
+        app.buttons["Desktop"].firstMatch.tap()
+        go("Code")
+        app.staticTexts["hello.py"].firstMatch.tap()
+        XCTAssert(t.waitForExistence(timeout: 15), app.debugDescription)
+        t.tap(); t.typeText("# phone\n")
+        XCTAssert(app.staticTexts["Saved"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("23 code")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Desktop"].firstMatch.tap()
+        go("Preview")
+        XCTAssert(app.buttons["Lake.pdf"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Lake.pdf"].firstMatch.tap()
+        sleep(8)
+        shot("24 preview")
+    }
+
+    func testASettings() {
+        app.launch()
+        go("Settings")
+        XCTAssert(app.staticTexts["Appearance"].firstMatch.waitForExistence(timeout: 10) || app.buttons["Log Out"].exists, app.debugDescription)
+        shot("25 settings")
     }
 
     /// The NAS and the hub are gone.
@@ -178,6 +214,18 @@ final class Tests: XCTestCase {
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
         sleep(2)
         shot("20 photos offline")
+        app.buttons["Desktop"].firstMatch.tap()
+        go("Notes")
+        app.buttons["New note"].firstMatch.tap()
+        let t = app.textViews["text"].firstMatch
+        XCTAssert(t.waitForExistence(timeout: 10))
+        t.tap(); t.typeText("Written offline")
+        XCTAssert(app.staticTexts["On this iPhone"].waitForExistence(timeout: 10), app.debugDescription)
+        shot("26 note offline")
+        app.terminate()
+        app.launch()
+        go("Notes")
+        XCTAssert(app.staticTexts["Written offline"].waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["Desktop"].firstMatch.tap()
         XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 5))
     }

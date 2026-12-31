@@ -45,6 +45,7 @@ func open(_ n: Node) {
         if ["mp4", "m4v", "mov"].contains((n.path as NSString).pathExtension.lowercased()) { Router.shared.movie = n } else { Router.shared.page = Page(file: n.path) }
     case .word, .excel, .ppt:
         if n.name.lowercased().hasSuffix("x") { Router.shared.page = Page(file: n.path) } else { FilesModel.shared.look(n) } // .doc, .xls and .ppt: only to look at
+    case .code, .text: if n.size < 4 << 20 { Router.shared.text = n } else { FilesModel.shared.look(n) }
     default: FilesModel.shared.look(n)
     }
 }

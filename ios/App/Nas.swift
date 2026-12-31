@@ -1,4 +1,5 @@
 // The connection to the NAS and the list of what is on it.
+import CryptoKit
 import Foundation
 import SwiftUI
 
@@ -23,16 +24,18 @@ struct Node: Hashable, Identifiable {
 }
 
 enum Kind {
-    case folder, image, video, audio, word, excel, ppt, pdf, other
+    case folder, image, video, audio, word, excel, ppt, pdf, code, text, other
     static func of(_ path: String) -> Kind {
         switch (path as NSString).pathExtension.lowercased() {
         case "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff", "dng": return .image
-        case "mov", "mp4", "m4v", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "m2ts", "ts", "3gp", "ogv": return .video
+        case "mov", "mp4", "m4v", "webm", "mkv", "avi", "wmv", "flv", "mpg", "mpeg", "m2ts", "3gp", "ogv": return .video
         case "mp3", "m4a", "wav", "flac", "aac", "ogg": return .audio
         case "docx", "doc": return .word
         case "xlsx", "xls": return .excel
         case "pptx", "ppt": return .ppt
         case "pdf": return .pdf
+        case "js", "jsx", "tsx", "mjs", "py", "html", "css", "json", "yml", "yaml", "sh", "rs", "go", "c", "h", "cpp", "java", "toml", "xml", "sql", "conf", "ini", "swift", "kt", "rb", "php": return .code
+        case "txt", "md", "log", "csv": return .text
         default: return .other
         }
     }
@@ -46,6 +49,8 @@ enum Kind {
         case .excel: return "tablecells.fill"
         case .ppt: return "rectangle.on.rectangle.angled.fill"
         case .pdf: return "doc.text.fill"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .text: return "doc.plaintext.fill"
         case .other: return "doc.fill"
         }
     }
@@ -53,6 +58,7 @@ enum Kind {
         switch self {
         case .folder, .word: return .blue
         case .excel: return .green
+        case .code: return .indigo
         case .ppt: return .orange
         case .pdf, .audio: return .red
         default: return .gray
@@ -143,7 +149,7 @@ final class Nas: ObservableObject {
                 }
             }
         }
-        if case .ok = r { await MainActor.run { who = Self.account(); Ledger.shared.open(who ?? ""); start() } }
+        if case .ok = r { await MainActor.run { who = Self.account(); Ledger.shared.open(who ?? ""); Drafts.shared.open(who ?? ""); start() } }
         return r
     }
 
@@ -155,6 +161,8 @@ final class Nas: ObservableObject {
         await WebPage.forget()
         (who, nodes, online, listed) = (nil, [:], false, false)
         version += 1
+        Drafts.shared.open("")
+        Router.shared.section = .desktop
     }
 
     // MARK: the list
@@ -282,9 +290,11 @@ final class Nas: ObservableObject {
         }
     }
 
+    private static func short(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined() }
+    func emptyCache() { try? FileManager.default.removeItem(at: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("files")) }
     /// The file itself, on the phone. Kept in the cache, which iOS empties when it needs the space.
     func copy(_ n: Node) async throws -> URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("files/\(n.mtime)-\(n.size)-\(abs(n.path.hashValue))")
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("files/\(n.mtime)-\(n.size)-\(Self.short(n.path))")
         let u = dir.appendingPathComponent(n.name)
         if ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? NSNumber)?.int64Value == n.size { return u }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

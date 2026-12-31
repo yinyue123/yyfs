@@ -17,7 +17,7 @@ struct PhoneApp: App {
 }
 
 enum Place: String, CaseIterable, Identifiable {
-    case desktop = "Desktop", photos = "Photos", files = "Files", movies = "Movies", documents = "Documents"
+    case desktop = "Desktop", photos = "Photos", files = "Files", movies = "Movies", documents = "Documents", preview = "Preview", notes = "Notes", code = "Code", settings = "Settings"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -25,6 +25,10 @@ enum Place: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .movies: return "film"
         case .documents: return "doc.text"
+        case .preview: return "doc.viewfinder"
+        case .notes: return "note.text"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .settings: return "gearshape"
         case .desktop: return "square.grid.2x2"
         }
     }
@@ -36,10 +40,12 @@ final class Router: ObservableObject {
     @Published var note: String? // something went wrong
     @Published var page: Page? // a document or movie of the web desktop
     @Published var movie: Node?
+    @Published var text: Node?
     func fail(_ e: Error) { note = e.localizedDescription }
 }
 
 struct Root: View {
+    @AppStorage("look") private var look = 0
     @ObservedObject private var nas = Nas.shared
     @ObservedObject private var router = Router.shared
     var body: some View {
@@ -50,14 +56,20 @@ struct Root: View {
                 case .files: FilesView()
                 case .movies: MoviesView()
                 case .documents: DocumentsView()
+                case .preview: PreviewView()
+                case .notes: NotesView()
+                case .code: CodeView()
+                case .settings: AccountView(page: true)
                 case .desktop: HomeView()
                 }
             }
         }
         .onReceive(nas.$version) { _ in DispatchQueue.main.async { Library.shared.reload() } }
-        .onReceive(nas.$listed) { _ in DispatchQueue.main.async { Backup.shared.kick() } }
+        .onReceive(nas.$listed) { on in DispatchQueue.main.async { Backup.shared.kick(); if on { Task { await Drafts.shared.push() } } } }
         .alert("yyfs", isPresented: Binding(get: { router.note != nil }, set: { if !$0 { router.note = nil } })) { Button("OK") {} } message: { Text(router.note ?? "") }
         .fullScreenCover(item: $router.page) { WebScreen(page: $0) }
+        .fullScreenCover(item: $router.text) { TextSheet(node: $0) }
+        .preferredColorScheme(look == 1 ? .light : look == 2 ? .dark : nil)
         .fullScreenCover(item: $router.movie) { PlayerScreen(node: $0) }
     }
 }
@@ -153,6 +165,9 @@ struct LoginView: View {
 }
 
 struct AccountView: View {
+    var page = false // Settings on the main page, or a sheet
+    @AppStorage("look") private var look = 0
+    @ObservedObject private var drafts = Drafts.shared
     @ObservedObject private var b = Backup.shared
     @ObservedObject private var nas = Nas.shared
     @ObservedObject private var lib = Library.shared
@@ -204,15 +219,30 @@ struct AccountView: View {
                     if !nas.problem.isEmpty { Text(nas.problem).font(.footnote).foregroundStyle(.secondary) }
                     if nas.total > 0 { LabeledContent("Free", value: "\(bytes(Int64(nas.free))) of \(bytes(Int64(nas.total)))") }
                 }
+                Section("App") {
+                    Picker("Appearance", selection: $look) { Text("Automatic").tag(0); Text("Light").tag(1); Text("Dark").tag(2) }
+                    Button("Empty the Cache") { Pictures.shared.clear(); Nas.shared.emptyCache(); told = "Pictures and files from the NAS are loaded again when you open them." }
+                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                    if !drafts.list.isEmpty { LabeledContent("Texts not on the NAS yet", value: "\(drafts.list.count)") }
+                }
+                Section { Button("Users and More on the Web") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + (page ? 0 : 0.6)) { Router.shared.page = Page(app: "settings") } } }
                 Section { Button("Log Out", role: .destructive) { out = true } }
             }
-            .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .navigationTitle(page ? "Settings" : "Account").navigationBarTitleDisplayMode(.inline)
+            .modifier(Frame(page: page) { dismiss() })
             .onReceive(tick) { _ in nas.look() }
             .confirmationDialog("Log out? Photos on this iPhone and on the NAS stay where they are.", isPresented: $out, titleVisibility: .visible) {
                 Button("Log Out", role: .destructive) { Task { await nas.logout(); dismiss() } }
             }
         }
+    }
+}
+
+private struct Frame: ViewModifier {
+    let page: Bool
+    let done: () -> Void
+    func body(content: Content) -> some View {
+        if page { content.switcher() } else { content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) } } }
     }
 }
 
