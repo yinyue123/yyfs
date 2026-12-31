@@ -17,7 +17,7 @@ struct PhoneApp: App {
 }
 
 enum Place: String, CaseIterable, Identifiable {
-    case photos = "Photos", files = "Files", movies = "Movies", documents = "Documents"
+    case photos = "Photos", files = "Files", movies = "Movies", documents = "Documents", desktop = "Desktop"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -25,6 +25,7 @@ enum Place: String, CaseIterable, Identifiable {
         case .files: return "folder"
         case .movies: return "film"
         case .documents: return "doc.text"
+        case .desktop: return "macwindow"
         }
     }
 }
@@ -49,6 +50,7 @@ struct Root: View {
                 case .files: FilesView()
                 case .movies: MoviesView()
                 case .documents: DocumentsView()
+                case .desktop: DesktopView()
                 }
             }
         }

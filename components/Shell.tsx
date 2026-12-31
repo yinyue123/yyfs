@@ -32,6 +32,8 @@ export default function Shell() {
     /** The app calls this before it closes the page. False: not saved. */
     Object.assign(window, { yyfsDone: async () => { for (const w of useWM.getState().wins) await useWM.getState().close(w.id); return !useWM.getState().wins.length; } });
   }, [only, ready, remote]);
+  /** The whole desktop inside the phone app, below its own title. */
+  const [inside] = useState(() => typeof location !== "undefined" && new URLSearchParams(location.hash.slice(1)).get("in") === "app");
   // Keep state sensible when the layout flips between desktop and phone.
   useEffect(() => {
     const s = useWM.getState();
@@ -63,7 +65,7 @@ export default function Shell() {
   ]);
   return (
     <>
-    <div inert={setup !== "done"} className={cx("os", only && "only", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
+    <div inert={setup !== "done"} className={cx("os", (only || inside) && "only", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop={async (e) => { if (e.defaultPrevented || !e.dataTransfer.files.length) return; e.preventDefault(); const p = await importFiles(e.dataTransfer.files, "/Downloads"); toast(`${p.length} ${p.length === 1 ? "file" : "files"} added to Downloads`); }}>
       <div className="wall" style={{ backgroundImage: `url(/wallpapers/${wallpaper}.jpg)` }} onContextMenu={m ? undefined : deskMenu} onClick={() => useWM.setState({ expose: false })} />
@@ -72,7 +74,7 @@ export default function Shell() {
       {m ? (
         <>
           {wm.view === "switcher" && <Switcher />}
-          {!only && <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />}
+          {!only && !inside && <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />}
           {!only && <><HomeBar /><FloatingBall /></>}
         </>
       ) : (

@@ -73,10 +73,11 @@ struct PhotosView: View {
 struct Tile: View {
     let item: Item
     var dense = false
+    var ratio: CGFloat = 1
     var chosen: Bool?
     @State private var image: UIImage?
     var body: some View {
-        Color(.secondarySystemBackground).aspectRatio(1, contentMode: .fit)
+        Color(.secondarySystemBackground).aspectRatio(ratio, contentMode: .fit)
             .overlay { if let u = image ?? Pictures.shared.now(item, 400) { Image(uiImage: u).resizable().scaledToFill() } }
             .clipped()
             .overlay(alignment: .bottomTrailing) {

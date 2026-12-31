@@ -71,6 +71,7 @@ try {
   const before = await nas("sha1sum < Documents/Letter.docx");
   ui("test6Word", "edits a Word document");
   check("the changed document is on the NAS", await soon(async () => (await nas("sha1sum < Documents/Letter.docx")) !== before && /Phone/.test(await nas("unzip -p Documents/Letter.docx word/document.xml")), 15000), await nas("ls -l Documents"));
+  ui("test7Desktop", "shows the web desktop, logged in");
 } catch (e) { failed++; console.log("FAIL", e.stack, e.stderr ?? ""); }
 fs.writeFileSync(path.join(out, "nas.txt"), await nas("tail -60 /data/hub.log; tail -60 /data/nas.log").catch(() => vm.log().slice(-3000)));
 if (sim) try { fs.writeFileSync(path.join(out, "app.txt"), simctl("spawn", sim, "log", "show", "--last", "30m", "--style", "compact", "--predicate", 'process == "yyfs"').split("\n").slice(-1500).join("\n")); const crash = path.join(process.env.HOME, "Library/Logs/DiagnosticReports"); for (const c of fs.readdirSync(crash).filter((x) => /^yyfs/.test(x))) fs.copyFileSync(path.join(crash, c), path.join(out, c)); } catch { /* nothing to see */ }

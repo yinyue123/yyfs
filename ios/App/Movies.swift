@@ -15,7 +15,7 @@ struct MoviesView: View {
                     ForEach(list) { n in
                         Button { play(n) } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                Tile(item: Item(id: n.path, asset: nil, node: n, date: n.date, small: false, saved: true), dense: true).aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+                                Tile(item: Item(id: n.path, asset: nil, node: n, date: n.date, small: false, saved: true), dense: true, ratio: 16 / 9).clipShape(RoundedRectangle(cornerRadius: 12))
                                     .overlay(alignment: .bottom) { if let p = Seen.part(n) { ProgressView(value: p).tint(.white).padding(8) } }
                                 Text((n.name as NSString).deletingPathExtension).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 Text(bytes(n.size)).font(.caption).foregroundStyle(.secondary)

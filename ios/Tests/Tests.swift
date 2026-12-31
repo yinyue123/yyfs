@@ -21,7 +21,7 @@ final class Tests: XCTestCase {
         }
     }
     /// "Photos" or "Photos, Actions Menu", as this iOS likes it.
-    var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents)(,.*)?'")).firstMatch }
+    var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents|Desktop)(,.*)?'")).firstMatch }
     func go(_ place: String) {
         let title = title
         XCTAssert(title.waitForExistence(timeout: 10), app.debugDescription)
@@ -68,7 +68,7 @@ final class Tests: XCTestCase {
     func free(_ choice: String, _ shotName: String) {
         account()
         app.staticTexts["Free Up iPhone Space"].firstMatch.tap()
-        let c = app.staticTexts[choice].firstMatch
+        let c = app.buttons[choice].firstMatch
         XCTAssert(c.waitForExistence(timeout: 10), app.debugDescription)
         c.tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Older than'")).firstMatch.tap()
@@ -125,8 +125,9 @@ final class Tests: XCTestCase {
         let note = app.buttons["note.txt"].firstMatch
         XCTAssert(note.waitForExistence(timeout: 10), app.debugDescription)
         note.tap()
-        sleep(4)
+        let there = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'hello from' OR value CONTAINS 'hello from'")).firstMatch.waitForExistence(timeout: 25)
         shot("12 look")
+        XCTAssert(there, app.debugDescription)
     }
 
     func test5Movies() {
@@ -139,6 +140,16 @@ final class Tests: XCTestCase {
         m.tap()
         sleep(8)
         shot("14 movie")
+    }
+
+    func test7Desktop() {
+        app.launch()
+        go("Desktop")
+        let there = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Terminal'")).firstMatch.waitForExistence(timeout: 60)
+        sleep(2)
+        shot("18 desktop")
+        XCTAssert(there, app.debugDescription)
+        go("Photos")
     }
 
     func test6Word() {
