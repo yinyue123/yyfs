@@ -17,12 +17,13 @@ typedef struct {
     char state[512];
     double cache_bytes, keep_s, min_free; /* 1 GB, 7 days, 500 MB */
     const char *local;                    /* more names that stay here, separated by spaces */
+    void (*on_change)(void);              /* the list of files changed. Called under a lock: only note it */
 } yy_conf_t;
 
 typedef struct {
     int dir, exec;
     int64_t size, mtime; /* ms */
-    uint64_t ino;
+    uint64_t ino, up;    /* the same after a restart and after a move; up: the folder it is in, 0 = none */
 } yy_info_t;
 
 typedef struct yy_file yy_file_t;
@@ -48,6 +49,16 @@ int  yy_rmdir(const char *path);
 int  yy_unlink(const char *path);
 int  yy_rename(const char *from, const char *to, int noreplace);
 int  yy_attr(const char *path, int64_t mtime, int exec); /* mtime 0, exec -1: as it is */
+/* For systems that keep copies themselves (File Provider on Mac and iPhone). */
+int  yy_by_id(uint64_t ino, char *path, size_t cap, yy_info_t *out);
+/* Replaces a file by what fd holds, or makes it. was: the date of the version it was made from, 0 = a new file.
+ * If the file is another one by now, both are kept. */
+int  yy_put(const char *path, int fd, int64_t was, int64_t mtime, int exec);
+int  yy_waiting(const char *path);  /* 1: the NAS does not have this version yet */
+/* What changed after a place in the history: fn gets each one, i NULL = gone. -ESTALE: look at everything again,
+ * which place NULL does. */
+void yy_place(char out[40]);
+int  yy_changes(const char *place, void (*fn)(void *ud, uint64_t ino, const char *path, const yy_info_t *i), void *ud, char next[40]);
 void yy_space(double *total, double *free);
 /* 1 if this stays on this computer; real gets where. */
 int  yy_local(const char *path, char *real, size_t cap);

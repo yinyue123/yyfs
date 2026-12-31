@@ -1,0 +1,33 @@
+#!/busybox sh
+# First program of the test NAS: hub and yyfsd in a small Linux without a disk, for test machines that are not Linux.
+export PATH=/yy PASS="a long password"
+/busybox mkdir -p /yy /proc /sys /dev /tmp /run
+/busybox --install -s /yy
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
+mkdir -p /dev/pts; mount -t devpts pts /dev/pts
+exec >/dev/ttyAMA0 2>&1
+for m in $(cat /mods/order); do insmod "/mods/$m"; done
+ip link set lo up; ip link set eth0 up; ip addr add 10.0.2.15/24 dev eth0; ip route add default via 10.0.2.2
+mkdir -p /etc /data; mount -t tmpfs -o size=1200m tmpfs /data
+echo "127.0.0.1 localhost" > /etc/hosts; echo "root:x:0:0:root:/data:/yy/sh" > /etc/passwd; hostname testnas
+# shell commands from the test, see tests/mac.mjs
+nc -ll -p 9999 -e /yy/sh &
+mkdir -p /data/hub /data/nas /data/files
+cat > /data/hub.ini <<X
+[server]
+host = localhost
+state_dir = /data/hub
+[http]
+listen = 0.0.0.0:18190
+[turn]
+listen = 0.0.0.0:13590
+public_ip = 127.0.0.1
+allow_private_peers = yes
+X
+printf '[nas]\nstate_dir = /data/nas\n[files]\nroot = /data/files\n' > /data/nas.ini
+echo "$PASS" | /yyfs-hub -c /data/hub.ini adduser anna > /data/key
+(while :; do /yyfs-hub -c /data/hub.ini -v; sleep 1; done) > /data/hub.log 2>&1 &
+# the test pairs it, then writes /data/run; without that file the NAS stays off
+(while :; do [ -e /data/run ] && /yyfsd -c /data/nas.ini -v; sleep 0.2; done) > /data/nas.log 2>&1 &
+echo "test NAS is up"
+while :; do sleep 1000; done

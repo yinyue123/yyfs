@@ -488,7 +488,7 @@ static void hub_message(void *ud, cJSON *m)
 static void hub_state(void *ud, int online, const char *problem)
 {
     if (problem && !N.peer)
-        say(!strcmp(problem, "log in again") ? "Log in again: yyfs login" : problem);
+        say(!strcmp(problem, "log in again") ? "Log in again." : problem);
 }
 
 static void *run(void *arg)

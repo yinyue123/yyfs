@@ -2,6 +2,7 @@
 #
 #   make          hub, NAS daemon and command line client, in build/
 #                 and the Linux app (build/yyfs) if libfuse3-dev is installed
+#                 on a Mac: the command line client and build/yyfs.app
 #   make test     build and run the backend tests
 #   make SAN=1    the same with the address and undefined behaviour sanitizers, in build/san/
 #
@@ -15,17 +16,33 @@ B     := build/san
 OPT   := -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 endif
 
+ifeq ($(shell uname),Darwin)
+MAC := 1
+# kqueue has trouble with some kinds of descriptors; poll is enough for a client
+EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_KQUEUE=0 -DEV_USE_EPOLL=0 -DEV_USE_EVENTFD=0 -DEV_USE_MONOTONIC=1 \
+           -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
+OS_DEFS := -D_DARWIN_C_SOURCE -DRD_DESKTOP -DHAVE_SA_LEN -DHAVE_SIN_LEN -DHAVE_SIN6_LEN -DHAVE_SCONN_LEN -D__APPLE_USE_RFC_2292
+export MACOSX_DEPLOYMENT_TARGET := 13.0
+else
 EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_EPOLL=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_LINUXAIO=0 -DEV_USE_IOURING=0 \
            -DEV_USE_INOTIFY=0 -DEV_USE_EVENTFD=1 -DEV_USE_SIGNALFD=0 -DEV_USE_TIMERFD=0 -DEV_USE_MONOTONIC=1 \
            -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
-DEFS    := -D_GNU_SOURCE $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
+OS_DEFS := -D_GNU_SOURCE
+endif
+DEFS    := $(OS_DEFS) $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
            -DINI_ALLOW_INLINE_COMMENTS=1 -DINI_STOP_ON_FIRST_ERROR=1 -DINI_MAX_LINE=1024
 INCS    := -Icommon -Irtc -Ilibyyfs -Ithird_party/libev -Ithird_party/inih -Ithird_party/cjson -Ithird_party/picohttpparser \
            -Ithird_party/crypt_blowfish -Ithird_party/mbedtls/include -Ithird_party/usrsctp/usrsctplib
 CFLAGS  += $(OPT) -std=gnu11 -fno-strict-aliasing -ffunction-sections -fdata-sections $(INCS) $(DEFS)
 WARN    := -Wall -Wextra -Wno-unused-parameter -Wshadow -Wformat=2 -Wno-format-truncation
+ifdef MAC
+LDFLAGS += -Wl,-dead_strip
+LIBS    := -framework Security -framework CoreFoundation
+WARN    += -Wno-gnu-folding-constant
+else
 LDFLAGS += -Wl,--gc-sections
 LIBS    := -lm -lpthread -lutil
+endif
 SCTP_DEFS := -D__Userspace__ -DSCTP_SIMPLE_ALLOCATOR -DSCTP_PROCESS_LEVEL_LOCKS -DHAVE_SYS_QUEUE_H -DHAVE_STDATOMIC_H
 
 TP_SRC := third_party/libev/ev.c third_party/inih/ini.c third_party/cjson/cJSON.c third_party/picohttpparser/picohttpparser.c \
@@ -42,13 +59,17 @@ LINUX  := $(wildcard linux/*.c)
 FUSE_C := $(shell pkg-config --cflags fuse3 2>/dev/null)
 FUSE_L := $(shell pkg-config --libs fuse3 2>/dev/null)
 
+ifdef MAC
+all: $(B)/yyfs-cli app
+else
 all: $(B)/yyfs-hub $(B)/yyfsd $(B)/yyfs-cli
 ifneq ($(FUSE_L),)
 all: $(B)/yyfs
 endif
+endif
 
 $(B)/libthird.a: $(call obj,$(TP_SRC))
-	ar rcs $@ $^
+	rm -f $@; ar rcs $@ $^
 $(B)/librtc.a: $(call obj,$(COMMON) $(RTC))
 	rm -f $@; ar rcs $@ $^
 
@@ -76,7 +97,15 @@ $(B)/yyfs: $(call obj,$(LINUX)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 $(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 
-test: all
+$(B)/keep: $(B)/obj/tests/keep.o $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+ifdef MAC
+include mac/mac.mk
+endif
+
+test: all $(B)/keep
+	$(B)/keep
 	node tests/backend.mjs $(B)
 
 clean:

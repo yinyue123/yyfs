@@ -13,9 +13,11 @@
 #include "plat.h"
 #include "rd.h"
 
-int account_fail(const account_t *a, const char *m)
+int account_fail(account_t *a, const char *m)
 {
-    fprintf(stderr, "%s: %s\n", a->prog, m);
+    snprintf(a->why, sizeof a->why, "%s", m);
+    if (a->prog)
+        fprintf(stderr, "%s: %s\n", a->prog, m);
     return 1;
 }
 
@@ -83,23 +85,21 @@ void account_ask(const char *prompt, char *out, size_t cap, int hidden)
     out[strcspn(out, "\r\n")] = 0;
 }
 
-int account_login(account_t *a, const char *hub, const char *user, const char *ca)
+int account_enter(account_t *a, const char *hub, const char *user, const char *pass, const char *code, const char *ca)
 {
-    char pass[256], code[32], cookie[256];
+    char cookie[256];
     snprintf(a->hub, sizeof a->hub, "%s%s", strstr(hub, "://") ? "" : "https://", hub);
     while (strlen(a->hub) > 8 && a->hub[strlen(a->hub) - 1] == '/')
         a->hub[strlen(a->hub) - 1] = 0;
     snprintf(a->ca, sizeof a->ca, "%s", ca ? ca : "");
     a->cookie[0] = 0;
-    account_ask("Password", pass, sizeof pass, 1);
-    account_ask("Code from your authenticator app", code, sizeof code, 0);
     cJSON *b = cJSON_CreateObject();
     cJSON_AddStringToObject(b, "user", user);
     cJSON_AddStringToObject(b, "password", pass);
     cJSON_AddStringToObject(b, "code", code);
     cJSON *r = account_api(a, "POST", "/api/v1/login", b, cookie, sizeof cookie);
     if (!r)
-        return 1;
+        return -1;
     cJSON_Delete(r);
     if (access(a->conf, F_OK) < 0) {
         char dir[400];
@@ -111,12 +111,23 @@ int account_login(account_t *a, const char *hub, const char *user, const char *c
         }
         FILE *f = fopen(a->conf, "w");
         if (!f || fchmod(fileno(f), 0600) < 0 || fclose(f))
-            return account_fail(a, "cannot create the settings file");
+            return -account_fail(a, "cannot create the settings file");
     }
     if (rd_conf_write(a->conf, "hub", "url", a->hub) < 0 || rd_conf_write(a->conf, "hub", "session", cookie) < 0 ||
         rd_conf_write(a->conf, "hub", "user", user) < 0 ||
         rd_conf_write(a->conf, "hub", "ca_file", *a->ca ? a->ca : NULL) < 0)
-        return account_fail(a, "cannot write the settings file");
+        return -account_fail(a, "cannot write the settings file");
+    snprintf(a->cookie, sizeof a->cookie, "%s", cookie);
+    return 0;
+}
+
+int account_login(account_t *a, const char *hub, const char *user, const char *ca)
+{
+    char pass[256], code[32];
+    account_ask("Password", pass, sizeof pass, 1);
+    account_ask("Code from your authenticator app", code, sizeof code, 0);
+    if (account_enter(a, hub, user, pass, code, ca) < 0)
+        return 1;
     printf("Logged in to %s as %s.\n", a->hub, user);
     return 0;
 }

@@ -64,6 +64,11 @@ typedef HANDLE rd_thread_t;
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0 /* macOS: SO_NOSIGPIPE is set on each socket instead */
 #endif
+#ifdef __APPLE__
+#include <sys/stat.h>
+#define st_mtim st_mtimespec
+#define fdatasync fsync
+#endif
 typedef pthread_mutex_t rd_mutex_t;
 #define RD_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
 typedef pthread_cond_t rd_cond_t;

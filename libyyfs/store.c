@@ -17,20 +17,22 @@
 #include "cJSON.h"
 #include "msg.h"
 #include "net.h"
+#include "plat.h"
 #include "rd.h"
 
 #define PIECE (1 << 20)          /* what a read brings at least */
 #define MAX_RUN 8                /* pieces at once, when read from start to end */
 #define COMPARE_FROM (128 * 1024) /* larger files are sent as blocks */
 #define UPLOADERS 4
+#define GAP (1 << 20)
 
 typedef struct node {
-    struct node *parent, *child, *prev, *next, *hnext;
+    struct node *parent, *child, *prev, *next, *hnext, *inext;
     char *name;
     int dir, exec;
     int64_t size, mtime, srv;    /* srv: date of the version on the NAS, 0 = not there; folders 1 */
     struct entry *e;
-    uint64_t ino;
+    uint64_t ino, change;        /* when it last changed, in S.changes */
     unsigned seen, set;          /* set: the last message that mentions it */
 } node_t;
 
@@ -79,7 +81,12 @@ static struct {
     pthread_cond_t cv;
     node_t root, *hash[1 << 16];
     entry_t *entries;
-    uint64_t inos;
+    node_t *ids[1 << 16];        /* by ino */
+    uint64_t changes;            /* so far; goes on after a restart */
+    char born[17];               /* of this history */
+    struct { uint64_t ino, change; } gone[4096]; /* the last ones removed, as a ring */
+    uint64_t ngone;
+    uint64_t gaps[16], ngaps;    /* after each start that followed a crash the numbers go on GAP higher */
     unsigned seen;
     int ready, need_tree, fetching, inflight, stop, tree_changed;
     unsigned sets;               /* messages about changes so far */
@@ -147,6 +154,52 @@ static node_t *lookup(const char *path)
     return n;
 }
 
+static node_t *by_id(uint64_t ino)
+{
+    node_t *n = S.ids[ino % RD_ARRAY_LEN(S.ids)];
+    while (n && n->ino != ino)
+        n = n->inext;
+    return n;
+}
+
+static void touched(node_t *n)
+{
+    n->change = ++S.changes;
+    S.tree_changed = 1;
+    if (S.conf.on_change)
+        S.conf.on_change();
+}
+
+static uint64_t natural_id(const node_t *parent, const char *name, size_t l);
+
+static void set_id(node_t *n, uint64_t ino)
+{
+    while (!ino || ino == 1 || by_id(ino)) { /* 1 is the root */
+        rd_random(&ino, sizeof ino);
+        ino >>= 15; /* 15 digits, which cJSON writes exactly */
+    }
+    n->ino = ino;
+    n->inext = S.ids[ino % RD_ARRAY_LEN(S.ids)];
+    S.ids[ino % RD_ARRAY_LEN(S.ids)] = n;
+}
+
+static void drop_id(node_t *n)
+{
+    node_t **pp = &S.ids[n->ino % RD_ARRAY_LEN(S.ids)];
+    while (*pp != n)
+        pp = &(*pp)->inext;
+    *pp = n->inext;
+}
+
+/* After a restart: the id it had before. */
+static void old_id(node_t *n, double ino)
+{
+    if (ino > 1 && ino < 6e14 && !by_id((uint64_t)ino)) {
+        drop_id(n);
+        set_id(n, (uint64_t)ino);
+    }
+}
+
 static void link_node(node_t *n, node_t *parent)
 {
     unsigned h = slot(parent, n->name, strlen(n->name));
@@ -157,7 +210,7 @@ static void link_node(node_t *n, node_t *parent)
     parent->child = n;
     n->hnext = S.hash[h];
     S.hash[h] = n;
-    S.tree_changed = 1;
+    touched(n);
 }
 
 static void unlink_node(node_t *n)
@@ -181,8 +234,8 @@ static node_t *add_node(node_t *parent, const char *name, size_t l, int dir)
     node_t *n = calloc(1, sizeof *n);
     n->name = strndup(name, l);
     n->dir = dir;
-    n->ino = ++S.inos;
     n->mtime = (int64_t)rd_now_ms();
+    set_id(n, natural_id(parent, name, l));
     link_node(n, parent);
     return n;
 }
@@ -200,6 +253,21 @@ static int path_of(const node_t *n, char *out, size_t cap)
         tmp[--at] = '/';
     }
     return snprintf(out, cap, "%s", tmp + at) < (int)cap ? 0 : -1;
+}
+
+/* Made from the path where it first was, so that it is the same again if the list is lost. */
+static uint64_t natural_id(const node_t *parent, const char *name, size_t l)
+{
+    char p[4096];
+    uint64_t h = 0xcbf29ce484222325ull;
+    if (path_of(parent, p, sizeof p) < 0)
+        return 0;
+    for (const char *c = p; *c; c++)
+        h = (h ^ (uint8_t)*c) * 0x100000001b3ull;
+    h = (h ^ '/') * 0x100000001b3ull;
+    for (size_t i = 0; i < l; i++)
+        h = (h ^ (uint8_t)name[i]) * 0x100000001b3ull;
+    return (h ^ h >> 29) >> 15;
 }
 
 /* The folder a path is in, and its last part. */
@@ -259,6 +327,7 @@ static void save_meta(entry_t *e, int as_empty)
     cJSON_AddNumberToObject(j, "base", (double)e->base);
     cJSON_AddNumberToObject(j, "size", (double)e->csize);
     cJSON_AddNumberToObject(j, "mtime", (double)e->n->mtime);
+    cJSON_AddNumberToObject(j, "id", (double)e->n->ino);
     cJSON_AddNumberToObject(j, "used", (double)e->used);
     cJSON_AddBoolToObject(j, "exec", e->n->exec);
     cJSON_AddBoolToObject(j, "dirty", e->dirty);
@@ -379,6 +448,12 @@ static void free_node(node_t *n)
         if (!e->refs)
             drop_entry(e);
     }
+    drop_id(n);
+    size_t g = S.ngone++ % RD_ARRAY_LEN(S.gone);
+    S.gone[g].ino = n->ino;
+    S.gone[g].change = ++S.changes;
+    if (S.conf.on_change)
+        S.conf.on_change();
     free(n->name);
     free(n);
 }
@@ -495,8 +570,8 @@ static void there(const cJSON *a)
     n->seen = S.seen;
     if (n->e && (n->e->dirty || n->e->uploading))
         return; /* ours is newer; the upload finds out if there are two versions */
-    if (n->srv != (int64_t)mtime || n->size != (int64_t)size || n->exec != exec)
-        S.tree_changed = 1;
+    if (dir ? !n->srv : n->srv != (int64_t)mtime || n->mtime != (int64_t)mtime || n->size != (int64_t)size || n->exec != exec)
+        touched(n);
     n->mtime = (int64_t)mtime;
     n->exec = exec;
     n->srv = dir ? 1 : n->mtime;
@@ -739,7 +814,7 @@ static int refresh(entry_t *e)
     moving_end(mv);
     if (r == 0) {
         save_meta(e, 1);
-        if (rename(neu, file) < 0 || dup3(fd, e->fd, O_CLOEXEC) < 0)
+        if (rename(neu, file) < 0 || dup2(fd, e->fd) < 0 || fcntl(e->fd, F_SETFD, FD_CLOEXEC) < 0)
             r = -errno;
     }
     if (r == 0) {
@@ -755,6 +830,7 @@ static int refresh(entry_t *e)
             if (mtime > e->n->srv) {
                 e->n->srv = e->n->mtime = mtime;
                 e->n->size = size;
+                touched(e->n);
             }
             e->stale = e->n->srv != mtime || e->n->size != size;
         }
@@ -821,6 +897,7 @@ static int ensure(entry_t *e, int64_t off, int64_t len)
         } else if (r == -EAGAIN && e->n && !e->dirty) {
             e->n->srv = e->n->mtime = mtime;
             e->n->size = size;
+            touched(e->n);
             e->stale = 1;
             tries++;
         }
@@ -853,6 +930,7 @@ static void changed(entry_t *e, int64_t size)
     if (e->n) {
         e->n->size = size;
         e->n->mtime = now > e->base ? now : e->base + 1;
+        touched(e->n);
     }
 }
 
@@ -943,13 +1021,15 @@ int yy_sync(yy_file_t *f)
     return r;
 }
 
+static yy_info_t info(const node_t *n) { return (yy_info_t){ n->dir, n->exec, n->size, n->mtime, n->ino, n->parent ? n->parent->ino : 0 }; }
+
 void yy_fstat(yy_file_t *f, yy_info_t *out)
 {
     struct stat st;
     memset(out, 0, sizeof *out);
     lock();
     if (f->e->n) {
-        *out = (yy_info_t){ 0, f->e->n->exec, f->e->n->size, f->e->n->mtime, f->e->n->ino };
+        *out = info(f->e->n);
     } else if (fstat(f->e->fd, &st) == 0) {
         out->size = st.st_size;
         out->mtime = (int64_t)st.st_mtim.tv_sec * 1000;
@@ -958,8 +1038,6 @@ void yy_fstat(yy_file_t *f, yy_info_t *out)
 }
 
 /* ---------------- files and folders ---------------- */
-
-static yy_info_t info(const node_t *n) { return (yy_info_t){ n->dir, n->exec, n->size, n->mtime, n->ino }; }
 
 int yy_ready(void)
 {
@@ -1282,9 +1360,129 @@ int yy_attr(const char *path, int64_t mtime, int exec)
     }
     if (n->e && !same)
         save_meta(n->e, 0);
-    S.tree_changed = 1;
+    if (!same)
+        touched(n);
     unlock();
     return 0;
+}
+
+/* ---------------- for systems that keep copies themselves ---------------- */
+
+int yy_by_id(uint64_t ino, char *path, size_t cap, yy_info_t *out)
+{
+    lock();
+    node_t *n = by_id(ino);
+    int r = n && path_of(n, path, cap) == 0 ? 0 : -ENOENT;
+    if (!r)
+        *out = info(n);
+    if (!r && !*path)
+        snprintf(path, cap, "/");
+    unlock();
+    return r;
+}
+
+int yy_put(const char *path, int fd, int64_t was, int64_t mtime, int exec)
+{
+    yy_file_t *f;
+    int r = yy_open(path, O_CREAT | (was ? 0 : O_EXCL), exec, &f), other = 0;
+    if (r < 0)
+        return r;
+    entry_t *e = f->e;
+    size_t cap = 1 << 20;
+    uint8_t *buf = malloc(cap);
+    int64_t off = 0;
+    ssize_t n;
+    lock();
+    if (e->n && was && was != e->n->mtime)
+        other = 1;
+    unlock();
+    r = yy_truncate(f, 0);
+    if (other) { /* the NAS compares, and gives ours another name */
+        lock();
+        e->base = was;
+        save_meta(e, 0);
+        unlock();
+    }
+    while (!r && (n = pread(fd, buf, cap, (off_t)off)) != 0) {
+        ssize_t w = n < 0 ? -errno : yy_write(f, buf, (size_t)n, off, 0);
+        if (w < 0)
+            r = (int)w;
+        off += n;
+    }
+    free(buf);
+    lock();
+    if (!r && e->n) {
+        e->n->exec = exec;
+        if (mtime > 0)
+            e->n->mtime = mtime != e->base ? mtime : mtime + 1;
+        e->gen++;
+        touched(e->n);
+    }
+    unlock();
+    int s = r ? 0 : yy_sync(f);
+    yy_close(f);
+    return r ? r : s;
+}
+
+int yy_waiting(const char *path)
+{
+    lock();
+    node_t *n = lookup(path);
+    int r = n && n->e && n->e->dirty;
+    unlock();
+    return r;
+}
+
+static void place(char out[40]) { snprintf(out, 40, "%s-%llu", S.born, (unsigned long long)S.changes); }
+
+void yy_place(char out[40])
+{
+    lock();
+    place(out);
+    unlock();
+}
+
+typedef struct { void (*fn)(void *, uint64_t, const char *, const yy_info_t *); void *ud; uint64_t from; } since_t;
+
+static void changed_below(const node_t *n, const since_t *s, int all)
+{
+    for (const node_t *c = n->child; c; c = c->next) {
+        if (all || c->change > s->from) {
+            char p[4096];
+            yy_info_t i = info(c);
+            if (path_of(c, p, sizeof p) == 0)
+                s->fn(s->ud, c->ino, p, &i);
+        }
+        changed_below(c, s, all);
+    }
+}
+
+int yy_changes(const char *from, void (*fn)(void *, uint64_t, const char *, const yy_info_t *), void *ud, char next[40])
+{
+    size_t l = strlen(S.born), n = RD_ARRAY_LEN(S.gone);
+    if (!from) {
+        since_t all = { fn, ud, 0 };
+        lock();
+        changed_below(&S.root, &all, 1);
+        place(next);
+        unlock();
+        return 0;
+    }
+    since_t s = { fn, ud, strtoull(strlen(from) > l ? from + l + 1 : "", NULL, 10) };
+    lock();
+    uint64_t ng = RD_ARRAY_LEN(S.gaps), g0 = S.ngaps > ng ? S.ngaps - ng : 0;
+    int r = strncmp(from, S.born, l) || from[l] != '-' || s.from > S.changes || (S.ngone > n && S.gone[S.ngone % n].change > s.from) ? -ESTALE : 0;
+    for (uint64_t i = g0; !r && i < S.ngaps; i++) /* we were stopped before that change was written down */
+        if ((s.from > S.gaps[i % ng] && s.from < S.gaps[i % ng] + GAP) || (i == g0 && g0 && s.from < S.gaps[i % ng]))
+            r = -ESTALE;
+    for (uint64_t i = S.ngone > n ? S.ngone - n : 0; !r && i < S.ngone; i++)
+        if (S.gone[i % n].change > s.from && !by_id(S.gone[i % n].ino))
+            fn(ud, S.gone[i % n].ino, NULL, NULL);
+    if (!r)
+        changed_below(&S.root, &s, 0);
+    place(next);
+    unlock();
+    return r;
 }
 
 void yy_space(double *total, double *nfree)
@@ -1414,6 +1612,7 @@ static void *uploader(void *arg)
                 e->dirty = 0;
                 if (e->n->mtime == mtime) /* not touched meanwhile */
                     e->n->mtime = e->base;
+                touched(e->n); /* also when only yy_waiting is different now */
             }
             if (strcmp(leaf, mine)) { /* someone else changed it too: ours has another name now */
                 node_t *p = e->n->parent, *t = child(p, leaf, strlen(leaf));
@@ -1493,10 +1692,11 @@ static void save_tree_below(FILE *f, node_t *n)
             cJSON_AddItemToArray(a, cJSON_CreateString(p));
             cJSON_AddItemToArray(a, cJSON_CreateNumber(c->dir ? -1 : (double)c->size));
             cJSON_AddItemToArray(a, cJSON_CreateNumber((double)(c->dir ? c->mtime : c->srv)));
-            if (c->exec) {
-                cJSON_AddItemToArray(a, cJSON_CreateNull());
-                cJSON_AddItemToArray(a, cJSON_CreateNumber(1));
-            }
+            cJSON_AddItemToArray(a, cJSON_CreateNull());
+            cJSON_AddItemToArray(a, c->exec ? cJSON_CreateNumber(1) : cJSON_CreateNull());
+            cJSON_AddItemToArray(a, cJSON_CreateNumber((double)c->change));
+            if (c->ino != natural_id(n, c->name, strlen(c->name)))
+                cJSON_AddItemToArray(a, cJSON_CreateNumber((double)c->ino));
             char *t = cJSON_PrintUnformatted(a);
             fprintf(f, "%s\n", t);
             free(t);
@@ -1506,7 +1706,7 @@ static void save_tree_below(FILE *f, node_t *n)
     }
 }
 
-static void save_tree(void)
+static void save_tree(int last)
 {
     char path[600], tmp[600];
     snprintf(path, sizeof path, "%s/tree", S.conf.state);
@@ -1515,7 +1715,11 @@ static void save_tree(void)
     if (!f)
         return;
     S.tree_changed = 0;
-    fprintf(f, "{\"n\":%ld,\"total\":%.0f,\"free\":%.0f}\n", S.last_n, S.total, S.free);
+    fprintf(f, "{\"n\":%ld,\"total\":%.0f,\"free\":%.0f,\"born\":\"%s\",\"changes\":%llu,\"clean\":%s}\n", S.last_n, S.total, S.free, S.born, (unsigned long long)S.changes, last ? "true" : "false");
+    for (uint64_t n = RD_ARRAY_LEN(S.gaps), i = S.ngaps > n ? S.ngaps - n : 0; i < S.ngaps; i++)
+        fprintf(f, "{\"gap\":%llu}\n", (unsigned long long)S.gaps[i % n]);
+    for (uint64_t n = RD_ARRAY_LEN(S.gone), i = S.ngone > n ? S.ngone - n : 0; i < S.ngone; i++)
+        fprintf(f, "{\"gone\":%llu,\"at\":%llu}\n", (unsigned long long)S.gone[i % n].ino, (unsigned long long)S.gone[i % n].change);
     save_tree_below(f, &S.root);
     int bad = ferror(f);
     if (fclose(f) || bad || rename(tmp, path) < 0)
@@ -1548,7 +1752,7 @@ static void *keeper(void *arg)
             tidy = now + 5000;
         }
         if (S.ready && S.tree_changed && now >= save) { /* the first one at once: without it we cannot start offline */
-            save_tree();
+            save_tree(0);
             save = rd_mono_ms();
             save += RD_MAX(5000, (save - now) * 50);
         }
@@ -1595,7 +1799,7 @@ static void *keeper(void *arg)
             wait_ms(200);
         }
     }
-    save_tree();
+    save_tree(1);
     unlock();
     return NULL;
 }
@@ -1618,20 +1822,45 @@ static void load_tree(long *n)
 {
     char path[600], *line = NULL;
     size_t cap = 0;
+    uint64_t changes = 0;
+    int clean = 1;
     snprintf(path, sizeof path, "%s/tree", S.conf.state);
     FILE *f = fopen(path, "re");
     S.seen = 1;
     while (f && getline(&line, &cap, f) > 0) {
         cJSON *j = cJSON_Parse(line);
-        if (cJSON_IsObject(j)) {
+        if (cJSON_IsObject(j) && cJSON_HasObjectItem(j, "gone")) {
+            size_t g = S.ngone++ % RD_ARRAY_LEN(S.gone);
+            S.gone[g].ino = (uint64_t)msg_num(j, "gone", 0);
+            S.gone[g].change = (uint64_t)msg_num(j, "at", 0);
+        } else if (cJSON_IsObject(j) && cJSON_HasObjectItem(j, "gap")) {
+            S.gaps[S.ngaps++ % RD_ARRAY_LEN(S.gaps)] = (uint64_t)msg_num(j, "gap", 0);
+        } else if (cJSON_IsObject(j)) {
+            clean = msg_bool(j, "clean", 0);
+            changes = (uint64_t)msg_num(j, "changes", 0);
+            if (strlen(msg_str(j, "born", "")) == 16)
+                snprintf(S.born, sizeof S.born, "%s", msg_str(j, "born", ""));
             *n = (long)msg_num(j, "n", 0);
             S.total = msg_num(j, "total", 0);
             S.free = msg_num(j, "free", 0);
             S.ready = 1;
         } else if (cJSON_IsArray(j)) {
             there(j);
+            const char *p = cJSON_GetStringValue(cJSON_GetArrayItem(j, 0));
+            node_t *c = p ? lookup(p) : NULL;
+            const cJSON *id = cJSON_GetArrayItem(j, 6);
+            if (c && c != &S.root) {
+                c->change = (uint64_t)RD_MAX(cJSON_GetArraySize(j) > 5 ? cJSON_GetNumberValue(cJSON_GetArrayItem(j, 5)) : 0, 0);
+                if (cJSON_IsNumber(id))
+                    old_id(c, id->valuedouble);
+            }
         }
         cJSON_Delete(j);
+    }
+    S.changes = changes;
+    if (!clean) {
+        S.gaps[S.ngaps++ % RD_ARRAY_LEN(S.gaps)] = changes;
+        S.changes += GAP;
     }
     free(line);
     if (f)
@@ -1752,6 +1981,7 @@ static void load_entry(const char *id)
         n->srv = base;
         n->size = csize;
         n->mtime = base;
+        old_id(n, msg_num(j, "id", 0));
     }
     entry_t *e = new_entry(n);
     snprintf(e->id, sizeof e->id, "%s", id);
@@ -1775,6 +2005,7 @@ static void load_entry(const char *id)
             n->mtime = RD_MAX((int64_t)st.st_mtim.tv_sec * 1000 + st.st_mtim.tv_nsec / 1000000, base + 1);
         n->srv = base;
         n->exec = msg_bool(j, "exec", 0);
+        touched(n);
     } else {
         e->stale = n->srv != base || n->size != csize;
     }
@@ -1792,7 +2023,12 @@ int yy_start(const yy_conf_t *c)
     S.held_tail = &S.held;
     S.root.dir = 1;
     S.root.srv = 1;
-    S.root.ino = ++S.inos;
+    S.root.ino = 1;
+    S.root.inext = NULL;
+    S.ids[1] = &S.root;
+    uint8_t born[8];
+    rd_random(born, 8);
+    rd_hex(born, 8, S.born);
     S.root.mtime = (int64_t)rd_now_ms();
     S.root.name = "";
     S.local = calloc(RD_ARRAY_LEN(LOCAL) + 64, sizeof *S.local);
@@ -1844,7 +2080,11 @@ void yy_stop(void)
     drop_held();
     int fd = open(S.conf.state, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (fd >= 0) {
+#ifdef __APPLE__
+        fcntl(fd, F_FULLFSYNC);
+#else
         syncfs(fd);
+#endif
         close(fd);
     }
     close(S.journal);

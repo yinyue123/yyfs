@@ -25,7 +25,8 @@ int yy_path_ok(const char *p)
     if (!p || p[0] != '/' || strlen(p) > 3000 || !yy_utf8_ok(p))
         return 0;
     while (*p) {
-        const char *e = strchrnul(++p, '/');
+        p++;
+        const char *e = p + strcspn(p, "/");
         size_t n = (size_t)(e - p);
         if (!n || n > 255 || (n == 1 && p[0] == '.') || (n == 2 && !memcmp(p, "..", 2)) || (n == 5 && !memcmp(p, ".yyfs", 5)))
             return 0;
