@@ -92,8 +92,10 @@ $(B)/libyyfs.a: $(call obj,$(LIB))
 $(B)/obj/linux/%.o: linux/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(FUSE_C) $(WARN) -MMD -MP -c $< -o $@
+ifndef MAC
 $(B)/yyfs: $(call obj,$(LINUX)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(FUSE_L) $(LIBS)
+endif
 $(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 

@@ -58,7 +58,7 @@ final class Item: NSObject, NSFileProviderItem {
             if path == "/" { c.insert(.allowsAddingSubItems) }
             return c
         }
-        return [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsTrashing, .allowsDeleting, .allowsEvicting]
+        return [.allowsReading, .allowsWriting, .allowsRenaming, .allowsReparenting, .allowsTrashing, .allowsDeleting]
     }
 
     /// Contents: their date and size. The date is what the NAS compares, so it has to be readable: see `date(of:)`.
