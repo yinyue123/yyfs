@@ -11,11 +11,9 @@
 <key>CFBundleVersion</key><string>@VERSION@</string>
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
-<key>YYGroup</key><string>@GROUP@</string>
 <key>NSExtension</key><dict>
 	<key>NSExtensionPointIdentifier</key><string>com.apple.fileprovider-nonui</string>
 	<key>NSExtensionPrincipalClass</key><string>FileProviderExtension</string>
-	<key>NSExtensionFileProviderDocumentGroup</key><string>@GROUP@</string>
 	<key>NSExtensionFileProviderSupportsEnumeration</key><true/>
 </dict>
 </dict></plist>

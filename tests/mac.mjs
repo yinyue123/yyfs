@@ -121,6 +121,9 @@ async function finder(secret) { // the real thing: macOS runs the extension
   fs.rmSync(app, { recursive: true, force: true }); execFileSync("ditto", [b("yyfs.app"), app]);
   run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-f", "-R", app]); run("pluginkit", ["-a", app + "/Contents/PlugIns/yyfsFiles.appex"]);
   check("macOS knows the extension", await soon(() => run("pluginkit", ["-m", "-A", "-i", "app.yyfs.files"]).out.includes("app.yyfs.files")), () => run("pluginkit", ["-m", "-A", "-v", "-p", "com.apple.fileprovider-nonui"]).out);
+  // the test Macs have macOS's protection off, people's Macs do not: nothing may need an Apple developer certificate
+  const ent = [app, app + "/Contents/PlugIns/yyfsFiles.appex"].map((x) => run("codesign", ["-d", "--entitlements", "-", "--xml", x]).out).join();
+  check("needs no Apple developer certificate", ent.includes("app-sandbox") && !/application-groups|com\.apple\.developer/.test(ent), ent);
   await sleep(31000); // a code works once
   const l = run(yyfs, ["login", base, "anna"], { input: `a long password\n${totp(secret)}\n` }); check("the app logs in", l.code === 0, l.out);
   const s = run(yyfs, ["show"]), at0 = s.out.trim().split("\n").at(-1); let at = at0; check("the folder is there", s.code === 0 && fs.existsSync(at), s.out);

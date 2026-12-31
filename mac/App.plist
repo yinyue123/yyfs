@@ -11,5 +11,4 @@
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
-<key>YYGroup</key><string>@GROUP@</string>
 </dict></plist>

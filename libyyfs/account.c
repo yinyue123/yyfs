@@ -1,5 +1,6 @@
 #include "account.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,13 @@ int account_fail(account_t *a, const char *m)
     if (a->prog)
         fprintf(stderr, "%s: %s\n", a->prog, m);
     return 1;
+}
+
+static int no_file(account_t *a) /* says which file and why, so that it can be put right */
+{
+    char m[300];
+    snprintf(m, sizeof m, "Cannot write %.200s: %s", a->conf, strerror(errno));
+    return account_fail(a, m);
 }
 
 int account_load(account_t *a)
@@ -111,12 +119,12 @@ int account_enter(account_t *a, const char *hub, const char *user, const char *p
         }
         FILE *f = fopen(a->conf, "w");
         if (!f || fchmod(fileno(f), 0600) < 0 || fclose(f))
-            return -account_fail(a, "cannot create the settings file");
+            return -no_file(a);
     }
     if (rd_conf_write(a->conf, "hub", "url", a->hub) < 0 || rd_conf_write(a->conf, "hub", "session", cookie) < 0 ||
         rd_conf_write(a->conf, "hub", "user", user) < 0 ||
         rd_conf_write(a->conf, "hub", "ca_file", *a->ca ? a->ca : NULL) < 0)
-        return -account_fail(a, "cannot write the settings file");
+        return -no_file(a);
     snprintf(a->cookie, sizeof a->cookie, "%s", cookie);
     return 0;
 }

@@ -3,14 +3,12 @@ import FileProvider
 import Foundation
 
 enum Shared {
-    /// The app group. The Makefile puts it into both Info.plist files.
-    static let group = Bundle.main.object(forInfoDictionaryKey: "YYGroup") as? String ?? "group.app.yyfs"
-
-    /// client.ini, status and state/: the extension may write nowhere else.
-    static var dir: String = {
+    /// client.ini, status and state/. Not an app group: since macOS 15 those are only for apps with an Apple
+    /// developer certificate. The extension may write here because of its entitlements, and nowhere else.
+    static let dir: String = {
         if let d = ProcessInfo.processInfo.environment["YYFS_DIR"] { return d }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.path
-            ?? NSHomeDirectory() + "/Library/Group Containers/" + group
+        let home = getpwuid(getuid()).flatMap { String(validatingUTF8: $0.pointee.pw_dir) } ?? NSHomeDirectory() // in the extension NSHomeDirectory() is its sandbox
+        return home + "/Library/Application Support/yyfs"
     }()
 
     /// "anna@hub.example.com", or nil when nobody is logged in.
