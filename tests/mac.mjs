@@ -146,6 +146,7 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
     }
     check("sync can be turned on", await on(15000), () => run(yyfs, ["enabled"]).out + run("log", ["show", "--last", "2m", "--style", "compact", "--predicate", '(process == "fileproviderd" AND eventMessage CONTAINS[c] "enabl") OR (process == "amfid") OR (process == "kernel" AND eventMessage CONTAINS "AMFI")']).out.slice(0, 2500));
   }
+  spawnSync("open", [app]); check("the menu bar app runs", await soon(() => run("pgrep", ["-x", "yyfs"]).code === 0), why); // it wakes the extension when macOS has ended it
   const p = (x) => path.join(at, x), sh = (c) => run("sh", ["-c", c], { cwd: at });
   at = run(yyfs, ["show"]).out.trim().split("\n").at(-1); const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
   check("~/yyfs leads there", fs.realpathSync(homedir() + "/yyfs") === fs.realpathSync(at));
@@ -158,7 +159,7 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
   fs.rmSync(p("Projects/moved.txt")); check("a removed file goes there too", await soon(async () => !(await nas("ls Projects")).includes("moved"), 60000), why);
   const big = randomBytes(20e6); fs.writeFileSync(p("Movies/finder.bin"), big); check("a large file", await soon(async () => (await nas("sha1sum < Movies/finder.bin")).startsWith(sha(big)), 120000), why);
   await nas("rm Documents/deep/nas.txt"); check("a file removed on the NAS disappears", await soon(() => !fs.existsSync(p("Documents/deep/nas.txt")), 60000), why);
-  const h = run(yyfs, ["hide"]); check("logging out takes the folder away", h.code === 0 && (await soon(() => !fs.existsSync(p("Documents")))), h.out);
+  check("the menu bar app is still running", run("pgrep", ["-x", "yyfs"]).code === 0, () => run("sh", ["-c", "ls -t ~/Library/Logs/DiagnosticReports | head"]).out); spawnSync("killall", ["yyfs"]); const h = run(yyfs, ["hide"]); check("logging out takes the folder away", h.code === 0 && (await soon(() => !fs.existsSync(p("Documents")))), h.out);
 }
 
 try {

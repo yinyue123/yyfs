@@ -4,6 +4,7 @@ name: mac
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [.github/workflows/mac.yml, mac/**, common/**, rtc/**, libyyfs/**, cli/**, hub/**, nas/**, third_party/**, tests/mac.mjs, tests/keep.c, tests/drive/**, tests/vm/**, packaging/notices.sh, Makefile]
 concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }

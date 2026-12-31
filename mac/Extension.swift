@@ -156,6 +156,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         defer { close(fd) }
         let r = yy_put(path, fd, was, milliseconds(t.contentModificationDate), t.fileSystemFlags?.contains(.userExecutable) == true ? 1 : 0)
         if r != 0 { throw problem(r, path) }
+        // macOS ends us soon after the last answer, so that comes when the NAS has the file. Without a connection it is sent later.
+        while yy_waiting(path) == 1 && net_online() == 1 { usleep(50_000) }
     }
 
     func createItem(basedOn t: NSFileProviderItem, fields: NSFileProviderItemFields, contents url: URL?, options: NSFileProviderCreateItemOptions = [],
