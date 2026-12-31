@@ -37,7 +37,10 @@ jobs:
         shell: bash
       - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q qemu > /dev/null
       - name: Against the NAS, and in the Finder's folder
-        run: set -o pipefail; FINDER=1 node tests/mac.mjs 2>&1 | tee out-ci/mac.txt
+        # programs of a background service may not make macOS fetch files, which people's programs may: setiopolicy_np(3) type 3 = on
+        run: |
+          set -o pipefail
+          FINDER=1 python3 -c 'import ctypes, os; assert ctypes.CDLL(None).setiopolicy_np(3, 0, 2) == 0; os.execvp("node", ["node", "tests/mac.mjs"])' 2>&1 | tee out-ci/mac.txt
         shell: bash
       - name: Pack the app
         run: lipo -info build/yyfs.app/Contents/MacOS/yyfs && codesign --verify --deep --strict build/yyfs.app && ditto -c -k --keepParent build/yyfs.app out-ci/yyfs-mac.zip

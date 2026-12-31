@@ -35,7 +35,7 @@ const vm = spawn("qemu-system-aarch64", ["-M", "virt", "-cpu", "max,pauth-impdef
   "-netdev", "user,id=n," + ["tcp:127.0.0.1:18190-:18190", "tcp:127.0.0.1:13590-:13590", "udp:127.0.0.1:13590-:13590", "tcp:127.0.0.1:9999-:9999"].map((x) => "hostfwd=" + x).join()]);
 let vmlog = ""; for (const s of [vm.stdout, vm.stderr]) s.on("data", (d) => (vmlog += d)); vm.on("error", (e) => (vmlog += e));
 
-let drive, waits = [], dlog = "";
+let whyNot, drive, waits = [], dlog = "";
 const startDrive = () => {
   drive = spawn(b("drive"), [], { env: { ...process.env, YYFS_DIR: dir } }); waits = [];
   drive.stderr.on("data", (d) => (dlog += d)); drive.on("exit", (c, s) => { dlog += `\ndrive ended: ${c ?? s}\n`; for (const w of waits.splice(0)) w({ error: "ended" }); drive.over = true; });
@@ -128,7 +128,7 @@ async function finder(secret) { // the real thing: macOS runs the extension
     return `${at}: ${e}\n` + run("ls", ["-la", at]).out + run(yyfs, ["status"]).out + run("sh", ["-c", `d=$('${yyfs}' dir); ls -laR "$d" | head -40; grep -v session "$d/client.ini"; ls -t ~/Library/Logs/DiagnosticReports | head -5`]).out
       + run("log", ["show", "--info", "--last", "3m", "--style", "compact", "--predicate", 'process == "yyfsFiles" AND NOT subsystem BEGINSWITH "com.apple.containermanager" AND NOT subsystem BEGINSWITH "com.apple.runningboard"']).out.split("\n").slice(0, 40).map((x) => x.slice(0, 260)).join("\n")
       + "\n" + run("log", ["show", "--last", "3m", "--style", "compact", "--predicate", 'process == "fileproviderd" AND eventMessage CONTAINS "yyfs" AND eventMessage CONTAINS "rror"']).out.split("\n").slice(-12).map((x) => x.slice(0, 330)).join("\n"); };
-  if (s.code !== 0) return console.log(why());
+  whyNot = why; if (s.code !== 0) return console.log(why());
   // a person turns it on in System Settings, once
 const on = (ms) => soon(() => run(yyfs, ["enabled"]).code === 0, ms);
   if (!(await on(2000))) {
@@ -172,8 +172,8 @@ try {
     const o = cli("test", id, ...args, "--bytes", "5000000"); check("connects: " + name, want.test(o) && /speed/.test(o), o); console.log("     " + (/speed.*/.exec(o)?.[0] ?? ""));
   }
   if (mac) try { await extension(); } catch (e) { failed++; console.log("FAIL", e.stack, dlog.slice(-1500)); drive?.kill("SIGKILL"); }
-  if (mac && process.env.FINDER) await finder(secret);
-} catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
+  if (mac && process.env.FINDER) { dlog = ""; await finder(secret); }
+} catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); if (whyNot) console.log(whyNot()); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
 if (mac) console.log(await nas("tail -12 /data/hub.log").catch(() => "")); drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
