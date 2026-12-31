@@ -45,6 +45,22 @@ final class Tests: XCTestCase {
         hub.tap(); hub.typeText("http://localhost:18190")
         let name = app.textFields["name"]; name.tap(); name.typeText("anna")
         let pass = app.secureTextFields["password"]; pass.tap(); pass.typeText("a long password")
+        // The simulator sometimes mixes up letters on a busy Mac: look, and type again if so.
+        app.buttons["Show password"].firstMatch.tap()
+        let clear = app.textFields["password"].firstMatch
+        XCTAssert(clear.waitForExistence(timeout: 10), app.debugDescription)
+        for (f, want) in [(hub, "http://localhost:18190"), (name, "anna"), (clear, "a long password")] {
+            for _ in 0..<4 {
+                let now = f.value as? String ?? ""
+                if now == want { break }
+                print("typed wrongly:", now)
+                f.tap()
+                f.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap() // the end
+                f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: now.count + 2))
+                for c in want { f.typeText(String(c)) }
+            }
+            XCTAssertEqual(f.value as? String, want)
+        }
         app.buttons["Log In"].tap()
         XCTAssert(app.buttons["icon-Photos"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         allow(["Not Now"]) // to save the password
