@@ -55,7 +55,7 @@ final class Tests: XCTestCase {
         XCTAssert(on.waitForExistence(timeout: 10), app.debugDescription)
         shot("2 welcome")
         on.tap()
-        allow(["Allow Full Access", "Allow Access to All Photos"])
+        allow(["Allow Full Access", "Allow Access to All Photos"], for: 90)
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         account()
         let done = app.staticTexts["All photos are on the NAS"]

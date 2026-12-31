@@ -37,7 +37,7 @@ struct NotesView: View {
             .overlay { if list.isEmpty { ContentUnavailableView(search.isEmpty ? "No Notes" : "No Results", systemImage: "note.text", description: Text("Notes are files in Documents/Notes on your NAS.")) } }
             .searchable(text: $search)
             .navigationTitle("Notes").switcher()
-            .toolbar { ToolbarItem(placement: .bottomBar) { HStack { Spacer(); Button { add() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New note") } } }
+            .toolbar { ToolbarItemGroup(placement: .bottomBar) { Spacer(); Button { add() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New note") } }
             .navigationDestination(for: Note.self) { n in TextScreen(path: n.path, fresh: n.fresh).onDisappear { Task { texts[n.path] = try? await drafts.text(n.path) } } }
         }
     }
@@ -78,7 +78,7 @@ struct CodeFolder: View {
         .listStyle(.plain)
         .overlay { if list.isEmpty { ContentUnavailableView("No Code Here", systemImage: "chevron.left.forwardslash.chevron.right", description: Text("Programs and texts in Projects on your NAS appear here. Files opens those in other folders.")) } }
         .navigationTitle(dir == "/Projects" ? "Code" : (dir as NSString).lastPathComponent).switcher(home: dir == "/Projects")
-        .toolbar { ToolbarItem(placement: .bottomBar) { HStack { Spacer(); Button { (name, naming) = ("main.py", true) } label: { Image(systemName: "doc.badge.plus") }.accessibilityLabel("New file") } } }
+        .toolbar { ToolbarItemGroup(placement: .bottomBar) { Spacer(); Button { (name, naming) = ("main.py", true) } label: { Image(systemName: "doc.badge.plus") }.accessibilityLabel("New file") } }
         .alert("New File", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
