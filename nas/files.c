@@ -3,15 +3,18 @@
  *   fs.tree  {}                         -> ack {bytes, total, free}, then a JSON array of nodes as contents;
  *                                          from then on fs.changed {set: [node], del: [path], all}
  *   fs.read  {path, preview?, offset?, length?} -> ack {bytes, size, mtime}, then the contents
+ *   fs.put, fs.blocks                      only the blocks that differ: see sync.c
  *   fs.cancel {id}                         stops a read or a write
  *   fs.write {path, bytes, mtime?, base?} -> ack, then the client sends the contents -> fs.saved {id, node}
  *                                          base: the mtime of the version that was edited, 0 = a new file.
  *                                          If the file is not that version, both are kept.
- *   fs.mkdir {path}   fs.move {from, to, origin?}   fs.copy {from, to}   fs.remove {path}   -> ack {node}
+ *   fs.mkdir {path}   fs.move {from, to, origin?, replace?}   fs.copy {from, to}   fs.remove {path, base?, empty?}
+ *   fs.attr {path, base?, mtime?, exec?}   -> ack {node}.  replace, base: only if it is still this version
  *   later failures: fs.failed {id, msg}
  *
  * An upload is written next to its place, flushed to the disk, then renamed: the old or the new
  * file is there, never half of one. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -22,6 +25,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "blocks.h"
 #include "conf.h"
 #include "jobs.h"
 #include "msg.h"
@@ -29,6 +33,7 @@
 #include "rd.h"
 #include "session.h"
 
+#define why files_why
 #define PIECE 16384              /* what every browser accepts in one message */
 #define READ_AHEAD (1024 * 1024)
 #define MAX_STREAMS 64
@@ -50,7 +55,7 @@ typedef struct upload {
     session_t *s;
     space_t *space;
     long id;
-    int fd, ready;
+    int fd, ready, exec;         /* exec -1: as it was */
     char path[3100], tmp[40];
     double bytes, got, mtime, base; /* base -1: replace whatever is there */
     char err[200];
@@ -58,7 +63,7 @@ typedef struct upload {
     struct upload *next;
 } upload_t;
 
-static const char *why(int e)
+const char *files_why(int e)
 {
     switch (e) {
     case ENOENT: return "It is not there any more.";
@@ -335,6 +340,15 @@ static void op_read(req_t *r)
 
 static void sync_dir(int d) { fsync(d); }
 
+/* Whether something is still the version the client means. */
+static int is_version(int d, const char *name, double base)
+{
+    struct stat st;
+    return fstatat(d, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && (S_ISDIR(st.st_mode) || (double)st.st_mtim.tv_sec * 1000 + (double)(st.st_mtim.tv_nsec / 1000000) == base);
+}
+
+#define CHANGED "It was changed by someone else meanwhile."
+
 static void op_mkdir(req_t *r)
 {
     const char *path = msg_str(r->d, "path", "");
@@ -376,7 +390,10 @@ static void op_move(req_t *r)
     int da = space_parent(r->space, from, a), db = da < 0 ? -1 : space_parent(r->space, to, b);
     if (db >= 0 && origin && space_path_ok(origin))
         set_origin(r->space, to, origin); /* first, so that nobody sees it without */
-    if (db < 0 || renameat2(da, a, db, b, RENAME_NOREPLACE) < 0) {
+    double over = msg_num(r->d, "replace", -1); /* the version of the target that may be replaced */
+    if (db >= 0 && over >= 0 && !is_version(db, b, over) && faccessat(db, b, F_OK, AT_SYMLINK_NOFOLLOW) == 0) {
+        r->err = CHANGED;
+    } else if (db < 0 || renameat2(da, a, db, b, over >= 0 ? 0 : RENAME_NOREPLACE) < 0) {
         fail(r, errno);
     } else {
         set_origin(r->space, from, NULL);
@@ -406,8 +423,25 @@ static void op_remove(req_t *r)
     const char *path = msg_str(r->d, "path", "");
     char name[256], tmp[40];
     int d = space_parent(r->space, path, name), t = d < 0 ? -1 : space_meta(r->space, path, "tmp");
+    double base = msg_num(r->d, "base", -1);
     tmp_name(tmp);
-    if (t < 0 || renameat(d, name, t, tmp) < 0)
+    if (d >= 0 && msg_bool(r->d, "empty", 0)) { /* only a folder without contents */
+        struct stat st;
+        int f = fstatat(d, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode) ? space_open(r->space, path, O_RDONLY | O_DIRECTORY, 0) : -1;
+        DIR *l = f < 0 ? NULL : fdopendir(f);
+        for (struct dirent *e; l && !r->err && (e = readdir(l));)
+            if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..") && strcmp(e->d_name, ".yyfs"))
+                fail(r, ENOTEMPTY);
+        if (l)
+            closedir(l);
+        else
+            fail(r, errno);
+    } else if (d >= 0 && base >= 0 && !is_version(d, name, base)) {
+        r->err = CHANGED;
+    }
+    if (r->err)
+        ;
+    else if (t < 0 || renameat(d, name, t, tmp) < 0)
         fail(r, errno);
     if (!r->err) {
         char *argv[] = { "rm", "-rf", "--", tmp, NULL };
@@ -418,6 +452,52 @@ static void op_remove(req_t *r)
         close(d);
     if (t >= 0)
         close(t);
+}
+
+/* Date and "may be run" of a file, if it is still this version. */
+static void op_attr(req_t *r)
+{
+    const char *path = msg_str(r->d, "path", "");
+    double mtime = msg_num(r->d, "mtime", 0), base = msg_num(r->d, "base", -1);
+    int exec = msg_bool(r->d, "exec", -1), fd = space_open(r->space, path, O_RDONLY | O_NONBLOCK, 0);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) < 0)
+        fail(r, errno);
+    else if (S_ISREG(st.st_mode) && base >= 0 && (double)st.st_mtim.tv_sec * 1000 + (double)(st.st_mtim.tv_nsec / 1000000) != base)
+        r->err = CHANGED;
+    if (!r->err && exec >= 0 && S_ISREG(st.st_mode) && fchmod(fd, exec ? 0755 : 0644) < 0)
+        fail(r, errno);
+    if (!r->err && mtime > 0 && mtime < 1e14) {
+        struct timespec ts[2] = { { .tv_nsec = UTIME_OMIT }, { .tv_sec = (time_t)(mtime / 1000), .tv_nsec = (long)(mtime - (double)(time_t)(mtime / 1000) * 1000) * 1000000 } };
+        if (futimens(fd, ts) < 0)
+            fail(r, errno);
+    }
+    if (fd >= 0)
+        close(fd);
+    if (!r->err)
+        cJSON_AddItemToObject(r->reply, "node", space_node(r->space, path));
+}
+
+/* The list of blocks of a file, as contents. */
+static void op_blocks(req_t *r)
+{
+    const char *path = msg_str(r->d, "path", "");
+    struct stat st;
+    size_t n = 0;
+    int fd = space_open(r->space, path, O_RDONLY | O_NONBLOCK, 0);
+    if (fd < 0 || fstat(fd, &st) < 0)
+        fail(r, errno);
+    else if (!S_ISREG(st.st_mode))
+        r->err = "This is not a file.";
+    else if (!(r->mem = sync_blocks(r->space, path, fd, &st, &n)))
+        fail(r, errno);
+    if (fd >= 0)
+        close(fd);
+    if (r->err)
+        return;
+    r->bytes = (double)(n * YY_REC);
+    cJSON_AddNumberToObject(r->reply, "size", (double)st.st_size);
+    cJSON_AddNumberToObject(r->reply, "mtime", (double)st.st_mtim.tv_sec * 1000 + (double)(st.st_mtim.tv_nsec / 1000000));
 }
 
 static void op_copy(req_t *r)
@@ -498,37 +578,36 @@ static void up_open(void *arg)
         close(t);
 }
 
-static void up_finish(void *arg)
+/* Puts a complete temporary file in its place. base: see fs.write. Returns 0, or -1 with why in err.
+ * If both versions are kept, path becomes the new name. */
+int files_place(space_t *space, int fd, const char *tmp, char *path, size_t cap, double bytes, double mtime, double base, int exec, char *err, size_t errcap)
 {
-    upload_t *u = arg;
     char name[256];
     struct stat st;
-    int d = space_parent(u->space, u->path, name), t = d < 0 ? -1 : space_meta(u->space, u->path, "tmp"), r = -1;
-    if (t < 0) {
-        snprintf(u->err, sizeof u->err, "%s", why(errno));
+    int d = space_parent(space, path, name), t = d < 0 ? -1 : space_meta(space, path, "tmp"), r = -1;
+    if (t < 0)
         goto out;
-    }
-    if (u->mtime > 0) {
-        struct timespec ts[2] = { { .tv_nsec = UTIME_OMIT }, { .tv_sec = (time_t)(u->mtime / 1000), .tv_nsec = (long)(u->mtime - (double)(time_t)(u->mtime / 1000) * 1000) * 1000000 } };
-        futimens(u->fd, ts);
+    if (mtime > 0) {
+        struct timespec ts[2] = { { .tv_nsec = UTIME_OMIT }, { .tv_sec = (time_t)(mtime / 1000), .tv_nsec = (long)(mtime - (double)(time_t)(mtime / 1000) * 1000) * 1000000 } };
+        futimens(fd, ts);
     }
     int there = fstatat(d, name, &st, AT_SYMLINK_NOFOLLOW) == 0;
-    if (there && S_ISREG(st.st_mode))
-        fchmod(u->fd, st.st_mode & 0777);
-    if (fsync(u->fd) < 0) {
-        snprintf(u->err, sizeof u->err, "%s", why(errno));
+    if (exec >= 0)
+        fchmod(fd, exec ? 0755 : 0644);
+    else if (there && S_ISREG(st.st_mode))
+        fchmod(fd, st.st_mode & 0777);
+    if (fsync(fd) < 0)
         goto out;
-    }
     double now = there ? (double)st.st_mtim.tv_sec * 1000 + (double)(st.st_mtim.tv_nsec / 1000000) : 0;
-    int ours = u->base < 0 || (there && now == u->base) || (!there && u->base == 0);
-    if (there && u->mtime > 0 && now == u->mtime && (double)st.st_size == u->bytes)
+    int ours = base < 0 || (there && now == base) || (!there && base == 0);
+    if (there && mtime > 0 && now == mtime && (double)st.st_size == bytes)
         ours = 1; /* sent again because the answer to the first time was lost */
     if (there && !S_ISREG(st.st_mode))
         ours = 0;
     if (ours && there)
-        r = renameat(t, u->tmp, d, name);
+        r = renameat(t, tmp, d, name);
     else
-        r = renameat2(t, u->tmp, d, name, RENAME_NOREPLACE); /* also when the original was deleted meanwhile */
+        r = renameat2(t, tmp, d, name, RENAME_NOREPLACE); /* also when the original was deleted meanwhile */
     if (r < 0 && errno == EEXIST) { /* changed by someone else: keep both */
         char stem[256], stamp[32], other[256];
         const char *dot = strrchr(name, '.');
@@ -546,26 +625,33 @@ static void up_finish(void *arg)
             if (i > 1)
                 snprintf(num, sizeof num, " %d", i);
             snprintf(other, sizeof other, "%s (conflict %s%s)%.20s", stem, stamp, num, dot);
-            r = renameat2(t, u->tmp, d, other, RENAME_NOREPLACE);
+            r = renameat2(t, tmp, d, other, RENAME_NOREPLACE);
         }
         if (r == 0) {
-            char *sl = strrchr(u->path, '/');
-            snprintf(sl + 1, sizeof u->path - (size_t)(sl + 1 - u->path), "%s", other);
+            char *sl = strrchr(path, '/');
+            snprintf(sl + 1, cap - (size_t)(sl + 1 - path), "%s", other);
         }
     }
-    if (r < 0) {
-        snprintf(u->err, sizeof u->err, "%s", why(errno));
-        goto out;
-    }
-    sync_dir(d);
-    close(u->fd);
-    u->fd = -1;
-    u->node = space_node(u->space, u->path);
+    if (r == 0)
+        sync_dir(d);
 out:
+    if (r < 0)
+        snprintf(err, errcap, "%s", why(errno));
     if (d >= 0)
         close(d);
     if (t >= 0)
         close(t);
+    return r;
+}
+
+static void up_finish(void *arg)
+{
+    upload_t *u = arg;
+    if (files_place(u->space, u->fd, u->tmp, u->path, sizeof u->path, u->bytes, u->mtime, u->base, u->exec, u->err, sizeof u->err) < 0)
+        return;
+    close(u->fd);
+    u->fd = -1;
+    u->node = space_node(u->space, u->path);
 }
 
 static void up_finished(void *arg)
@@ -622,6 +708,8 @@ void files_data(session_t *s, const uint8_t *d, size_t n)
     if (n < 5)
         return;
     long id = (long)rd_get_be32(d);
+    if (sync_data(s, id, d + 4, n - 4))
+        return;
     upload_t *u = s->uploads;
     while (u && u->id != id)
         u = u->next;
@@ -676,6 +764,7 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
         { "fs.tree", op_tree, Q_READ, { NULL, NULL } },      { "fs.read", op_read, Q_READ, { "path", NULL } },
         { "fs.mkdir", op_mkdir, Q_OPS, { "path", NULL } },   { "fs.move", op_move, Q_OPS, { "from", "to" } },
         { "fs.remove", op_remove, Q_SLOW, { "path", NULL } }, { "fs.copy", op_copy, Q_SLOW, { "from", "to" } },
+        { "fs.attr", op_attr, Q_OPS, { "path", NULL } },     { "fs.blocks", op_blocks, Q_SLOW, { "path", NULL } },
     };
     if (strncmp(t, "fs.", 3))
         return 0;
@@ -697,7 +786,12 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
                 upload_stop(u);
                 break;
             }
+        sync_cancel(s, which, msg_bool(d, "drop", 0));
         session_ctrl(s, msg_ack(id, NULL));
+        return 1;
+    }
+    if (!strcmp(t, "fs.put")) {
+        sync_put(s, id, d);
         return 1;
     }
     if (!strcmp(t, "fs.write")) {
@@ -718,6 +812,7 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
         u->bytes = bytes;
         u->mtime = msg_num(d, "mtime", 0);
         u->base = msg_num(d, "base", -1);
+        u->exec = msg_bool(d, "exec", -1);
         if (!(u->mtime > 0 && u->mtime < 1e14))
             u->mtime = 0;
         snprintf(u->path, sizeof u->path, "%s", path);
@@ -774,6 +869,7 @@ void files_drop(session_t *s)
         stream_stop(s->streams);
     while (s->uploads)
         upload_stop(s->uploads);
+    sync_drop(s);
 }
 
 void space_changed(space_t *sp, cJSON *set, cJSON *del, int all)

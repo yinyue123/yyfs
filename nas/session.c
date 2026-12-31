@@ -129,7 +129,7 @@ static void on_open(void *ud, const char *label)
 void session_pump(session_t *s)
 {
     static uint8_t chunk[SPEED_CHUNK];
-    while (peer_buffered(s->peer) < PEER_BULK_LIMIT && (media_pump(s) || files_pump(s))) /* movies first */
+    while (peer_buffered(s->peer) < PEER_BULK_LIMIT && (media_pump(s) || sync_pump(s) || files_pump(s))) /* movies first */
         ;
     while (s->speed_left > 0 && peer_buffered(s->peer) < PEER_BULK_LIMIT) {
         size_t n = (size_t)RD_MIN(s->speed_left, (double)sizeof chunk);

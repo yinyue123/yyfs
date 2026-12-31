@@ -48,19 +48,22 @@ bun run build && bun run start
 
 ## Backend
 
-Written in C. The plan is in [backend.md](backend.md). Working so far: connecting, and files, photos, movies and the terminal in the web client. Served by `yyfs-hub`, the web client asks you to sign in and works on the NAS. Started with `bun run dev` or `bun run start`, it works on sample files in the browser.
+Written in C. The plan is in [backend.md](backend.md). Working so far: connecting; files, photos, movies and the terminal in the web client; the NAS as a folder on Linux. Served by `yyfs-hub`, the web client asks you to sign in and works on the NAS. Started with `bun run dev` or `bun run start`, it works on sample files in the browser.
 
 | Program | Runs on | Does |
 | --- | --- | --- |
 | `yyfs-hub` | a small public server | serves the web client, login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
 | `yyfsd` | the NAS | files, small versions of photos, movie conversion with FFmpeg, BitTorrent with Transmission, terminal |
+| `yyfs` | a Linux computer | shows your files as a folder, also offline; sends only what changed |
 | `yyfs-cli` | anywhere | pairs a NAS and tests the connection |
 
 ```sh
 make                    # build/yyfs-hub, build/yyfsd, build/yyfs-cli; needs only gcc and make
+                        # and build/yyfs, if libfuse3-dev and pkg-config are installed
 bun run build:hub       # the web client as plain files in out/, for the hub's web_root
 make test               # hub, NAS, clients and Chrome on this machine
 sudo node tests/web.mjs # the web client in Chrome: files, terminal, photos, movies
+sudo node tests/mount.mjs # the Linux app: sync, offline, crashes, cache
 sudo tests/nat.sh       # two NATs, blocked UDP and a dropped line, in network namespaces
 ```
 
@@ -74,3 +77,27 @@ Set up, starting from the files in `deploy/`:
 To let your family in, open Settings > Users, type a name and send the person the link. They get their own folders and the shared Family folder, but no terminal.
 
 A NAS with very many folders needs more watches: `fs.inotify.max_user_watches`. For fast transfers over long distances, set `net.core.rmem_max=4194304` on the NAS.
+
+### The folder on a Linux computer
+
+```sh
+sudo apt install fuse3
+yyfs login https://hub.example.com anna   # asks for the password and the authenticator code
+yyfs mount                                # your files are in ~/yyfs; deploy/yyfs.service starts it at login
+yyfs status                               # connection, what is still to be sent, transfers
+```
+
+You can go on working without a connection; changes are sent when the NAS is back. Files you have not opened yet are not on the computer, so those need a connection. If a file was changed in two places, you find both, one with "conflict" in its name.
+
+Copies are removed when they were not used for 7 days, or when all of them together exceed 1 GB, but never before the NAS has the file. To change this, edit `~/.config/yyfs/client.ini`:
+
+```ini
+[cache]
+size_mb = 1024
+keep_days = 7
+[sync]
+; more names that stay on this computer, besides node_modules, .next, __pycache__, .venv and system files
+local = target .gradle
+```
+
+Copies and unsent changes are in `~/.local/share/yyfs`. Do not delete it while `yyfs status` shows something to send. Links (`ln -s`) are not possible in the folder.

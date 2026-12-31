@@ -12,6 +12,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include "blocks.h"
 #include "rd.h"
 
 #define WATCH (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_MODIFY | IN_ONLYDIR | IN_DONT_FOLLOW)
@@ -20,32 +21,7 @@
 static space_t *spaces;
 static const char *const FOLDERS[] = { "Documents", "Photos", "Movies", "Downloads", "Projects", "Family", ".Trash" };
 
-static int utf8_ok(const char *s)
-{
-    for (const unsigned char *p = (const unsigned char *)s; *p;) {
-        int n = *p < 0x80 ? 0 : *p >= 0xC2 && *p < 0xE0 ? 1 : (*p & 0xF0) == 0xE0 ? 2 : *p >= 0xF0 && *p < 0xF5 ? 3 : -1;
-        if (n < 0 || (*p == 0xE0 && p[1] < 0xA0) || (*p == 0xED && p[1] > 0x9F) || (*p == 0xF0 && p[1] < 0x90) || (*p == 0xF4 && p[1] > 0x8F))
-            return 0;
-        for (p++; n; n--, p++)
-            if ((*p & 0xC0) != 0x80)
-                return 0;
-    }
-    return 1;
-}
-
-int space_path_ok(const char *p)
-{
-    if (!p || p[0] != '/' || strlen(p) > 3000 || !utf8_ok(p))
-        return 0;
-    while (*p) {
-        const char *e = strchrnul(++p, '/');
-        size_t n = (size_t)(e - p);
-        if (!n || n > 255 || (n == 1 && p[0] == '.') || (n == 2 && !memcmp(p, "..", 2)) || (n == 5 && !memcmp(p, ".yyfs", 5)))
-            return 0;
-        p = e;
-    }
-    return 1;
-}
+int space_path_ok(const char *p) { return yy_path_ok(p); }
 
 int space_is_fixed(const char *p)
 {
@@ -114,6 +90,11 @@ static cJSON *node_json(space_t *s, const char *path, const struct stat *st)
             close(fd);
         if (d >= 0)
             close(d);
+    }
+    if (S_ISREG(st->st_mode) && (st->st_mode & S_IXUSR)) {
+        if (cJSON_GetArraySize(a) == 3)
+            cJSON_AddItemToArray(a, cJSON_CreateNull());
+        cJSON_AddItemToArray(a, cJSON_CreateNumber(1));
     }
     return a;
 }
@@ -187,7 +168,7 @@ static void scan(space_t *s, int fd, const char *dir, cJSON *out, int depth)
     while ((e = readdir(d))) {
         struct stat st;
         char path[3400];
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || !strcmp(e->d_name, ".yyfs") || !utf8_ok(e->d_name) ||
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || !strcmp(e->d_name, ".yyfs") || !yy_utf8_ok(e->d_name) ||
             fstatat(fd, e->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))
             continue;
         if (snprintf(path, sizeof path, "%s/%s", dir[1] ? dir : "", e->d_name) > 3000)
@@ -302,7 +283,7 @@ static void on_notify(struct ev_loop *loop, ev_io *w, int revents)
             if (e->mask & IN_IGNORED) {
                 free(s->watch[e->wd]);
                 s->watch[e->wd] = NULL;
-            } else if (e->len && strcmp(e->name, ".yyfs") && utf8_ok(e->name)) {
+            } else if (e->len && strcmp(e->name, ".yyfs") && yy_utf8_ok(e->name)) {
                 snprintf(path, sizeof path, "%s/%s", d[1] ? d : "", e->name);
             }
         }

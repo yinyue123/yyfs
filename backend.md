@@ -20,15 +20,15 @@
 - The NAS keeps ordinary files in ordinary folders. yyfs uses no database, only plain files. If all yyfs metadata were lost, your current files would still open normally.
 - Each top folder holds its own metadata in a hidden `.yyfs` folder: `{user}/Photos/.yyfs`, `{user}/Movies/.yyfs`, `{user}/Documents/.yyfs`, and the same for Projects and Downloads.
 - `.yyfs` is laid out like `.git`:
-  - `index/`: one small text file per subfolder, with its file names, sizes, dates and block hashes.
+  - `index/`: one small file per large file (1 MB or more), with its size, date and block hashes. The list of names is read from the folders themselves, so there is nothing that can disagree with them.
   - `objects/ab/cdef…`: blocks of old versions, named by their hash, so the same block is stored once.
   - `versions/`: one small file per old version, listing its blocks, like a git tree.
   - `config`: settings for this folder, such as backup targets.
   - `thumbs/`: thumbnails and previews.
 - Unlike git, `objects/` holds only blocks from old versions, not a second copy of current files. Otherwise every movie would take double the space.
 - Every metadata file is written to a temporary file, flushed to disk, then renamed. After a crash you have the old or the new version, never half of one.
-- Each metadata file has a checksum. A damaged `index/` file affects one subfolder only, and yyfs rebuilds it by scanning that subfolder.
-- `yyfsd` loads the index into memory at start, so listing and search stay fast.
+- Each `index/` file has a checksum. A damaged or missing one affects one file only, and yyfs makes it again by reading that file.
+- `yyfsd` keeps the list of names in memory, so listing and search stay fast.
 - Copying a top folder, including the hidden `.yyfs`, to another disk or NAS keeps its settings and old versions.
 - The client cache keeps its list of files waiting to upload in plain files too, written the same way.
 - `objects/`, `versions/` and `config` cannot be rebuilt, so they are plain files, and are included when you back up the whole folder.
@@ -37,7 +37,7 @@
 - Accounts and paired devices are not tied to a folder, so they stay in `yyfsd`'s own config folder.
 - Files are cut into blocks by content (about 64 KB) and hashed. As in git, only blocks the other side lacks are sent.
 - Uploads go to a temporary file, are checked, then renamed. A dropped connection resumes where it stopped.
-- If two computers change the same file, both copies are kept. Old versions stay 30 days.
+- If two computers change the same file, both copies are kept. Old versions stay 30 days (`objects/` and `versions/`; not built yet, they come with the backups in step 3).
 - Mount at `~/yyfs`: FUSE on Linux, Cloud Files on Windows, File Provider on Mac (macOS puts it in `~/Library/CloudStorage`, so I add a link).
 - Cache target is 1 GB. Files larger than 1 GB are supported, and the cache may go over 1 GB to hold them.
 - A cached copy is removed when it has not been used for 7 days, or when the total is over 1 GB (least recently used first).
@@ -46,7 +46,7 @@
 - Removing a cached copy never deletes the file on the NAS. It still shows in the folder and downloads again when opened.
 - If the computer's disk is nearly full, yyfs warns you and does not start the download.
 - Opening a cold file downloads it with a progress bar: in Explorer and Finder, and in the yyfs tray window on Linux.
-- `node_modules` and build folders are not synced by default; you can edit the list.
+- `node_modules`, `.next`, `__pycache__` and `.venv` stay on the computer that made them; you can add names. `build` and `dist` are synced, since people also use these names for their own folders.
 - System files such as `.DS_Store` and `._*` (Mac), and `Thumbs.db` and `desktop.ini` (Windows), stay on the computer that made them and are not synced.
 
 ## Extra copies of important files
@@ -93,6 +93,8 @@ File counts are estimates, headers included. Third-party libraries are not count
 1. Hub, NAS and WebRTC changes, with two-factor login. Test LAN, hole punching, TURN over UDP, TCP and TLS, and switching. Also test with UDP blocked by a firewall rule.
 2. Web client: files, terminal, photos. Then movies and BT.
 3. Block sync and cache in `libyyfs`, and with it the Linux client (FUSE mount and settings window), since it can be built and tested completely on the development machine. Then the Mac app with the disk mount, and backup to another client, including a restore test with a live database. Test by cutting the network mid-write, editing on two machines, opening a file over 1 GB, and checking that unsynced files are never removed.
+   - Done: block sync, cache, working offline, and the Linux app as a program for the terminal (`yyfs login`, `mount`, `status`).
+   - Next: the Mac app, backup to another client, old versions, and the Linux settings window.
 4. The phones: iPhone (shares its Swift code with the Mac app) and Android, with photo backup and movies.
 5. The Windows client. All six platforms are part of the plan; until its app is ready, each uses the web client.
 

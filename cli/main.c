@@ -4,12 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <termios.h>
-#include <unistd.h>
 
+#include "account.h"
 #include "conf.h"
-#include "httpc.h"
 #include "msg.h"
 #include "peer.h"
 #include "plat.h"
@@ -19,7 +16,6 @@
 #define MAX_TURN 12
 
 static struct {
-    char conf_path[400], hub[300], cookie[256], ca[256];
     struct ev_loop *loop;
     char nas[64], sid[64], known[100], path[32];
     peer_t *peer;
@@ -30,99 +26,8 @@ static struct {
     ev_timer timer;
 } C;
 
-static int fail(const char *m)
-{
-    fprintf(stderr, "yyfs-cli: %s\n", m);
-    return 1;
-}
-
-/* ---------------- hub API ---------------- */
-
-static cJSON *api(const char *method, const char *path, cJSON *body, char *cookie_out, size_t cap)
-{
-    char url[500], err[300] = "";
-    snprintf(url, sizeof url, "%s%s", C.hub, path);
-    httpc_t *h = httpc_new(C.ca, "yyfs-cli/" RD_VERSION);
-    httpc_set_cookie(h, C.cookie);
-    char *b = body ? cJSON_PrintUnformatted(body) : NULL;
-    cJSON_Delete(body);
-    httpc_resp_t r;
-    cJSON *out = NULL;
-    if (httpc_request(h, method, url, b ? "application/json" : NULL, b, &r, err, sizeof err) < 0) {
-        fail(err);
-    } else {
-        out = cJSON_Parse(r.body);
-        if (r.status != 200) {
-            fail(msg_str(out, "msg", "unexpected answer from the hub"));
-            cJSON_Delete(out);
-            out = NULL;
-        } else if (cookie_out) {
-            snprintf(cookie_out, cap, "%s", r.cookie);
-        }
-        httpc_resp_free(&r);
-    }
-    free(b);
-    httpc_free(h);
-    return out;
-}
-
-static void ask(const char *prompt, char *out, size_t cap, int hidden)
-{
-    struct termios t, old;
-    int tty = isatty(0) && tcgetattr(0, &old) == 0;
-    if (tty) {
-        fprintf(stderr, "%s: ", prompt);
-        t = old;
-        if (hidden)
-            t.c_lflag &= (tcflag_t)~ECHO;
-        tcsetattr(0, TCSANOW, &t);
-    }
-    if (!fgets(out, (int)cap, stdin))
-        out[0] = 0;
-    if (tty) {
-        tcsetattr(0, TCSANOW, &old);
-        if (hidden)
-            fprintf(stderr, "\n");
-    }
-    out[strcspn(out, "\r\n")] = 0;
-}
-
-static int login(const char *hub, const char *user, const char *ca)
-{
-    char pass[256], code[32], cookie[256];
-    snprintf(C.hub, sizeof C.hub, "%s%s", strstr(hub, "://") ? "" : "https://", hub);
-    while (strlen(C.hub) > 8 && C.hub[strlen(C.hub) - 1] == '/')
-        C.hub[strlen(C.hub) - 1] = 0;
-    snprintf(C.ca, sizeof C.ca, "%s", ca ? ca : "");
-    C.cookie[0] = 0;
-    ask("Password", pass, sizeof pass, 1);
-    ask("Code from your authenticator app", code, sizeof code, 0);
-    cJSON *b = cJSON_CreateObject();
-    cJSON_AddStringToObject(b, "user", user);
-    cJSON_AddStringToObject(b, "password", pass);
-    cJSON_AddStringToObject(b, "code", code);
-    cJSON *r = api("POST", "/api/v1/login", b, cookie, sizeof cookie);
-    if (!r)
-        return 1;
-    cJSON_Delete(r);
-    if (access(C.conf_path, F_OK) < 0) {
-        char dir[400];
-        snprintf(dir, sizeof dir, "%s", C.conf_path);
-        char *sl = strrchr(dir, '/');
-        if (sl && sl != dir) {
-            *sl = 0;
-            rd_mkdirs(dir, 0700);
-        }
-        FILE *f = fopen(C.conf_path, "w");
-        if (!f || fchmod(fileno(f), 0600) < 0 || fclose(f))
-            return fail("cannot create the settings file");
-    }
-    if (rd_conf_write(C.conf_path, "hub", "url", C.hub) < 0 || rd_conf_write(C.conf_path, "hub", "session", cookie) < 0 ||
-        rd_conf_write(C.conf_path, "hub", "ca_file", *C.ca ? C.ca : NULL) < 0)
-        return fail("cannot write the settings file");
-    printf("Logged in to %s as %s.\n", C.hub, user);
-    return 0;
-}
+static account_t A = { .prog = "yyfs-cli" };
+static int fail(const char *m) { return account_fail(&A, m); }
 
 /* ---------------- connection test ---------------- */
 
@@ -179,7 +84,7 @@ static void on_open(void *ud, const char *label)
     if (!strcmp(label, "ctrl")) {
         /* first contact: remember this NAS's key; peer_expect refuses another one from now on */
         if (!C.known[0])
-            rd_conf_write(C.conf_path, "known_nas", C.nas, peer_remote_fingerprint(C.peer));
+            rd_conf_write(A.conf, "known_nas", C.nas, peer_remote_fingerprint(C.peer));
         printf("connected\n");
         peer_open(C.peer, "bulk");
     } else if (!strcmp(label, "bulk")) {
@@ -263,7 +168,7 @@ static void hub_message(void *ud, cJSON *m)
             peer_set_servers(C.peer, ice, relay, 1);
             return;
         }
-        C.peer = peer_new(C.loop, 0, ice, relay, C.ca, (peer_cb_t){ on_signal, on_state, on_path, on_open, on_message, NULL }, NULL);
+        C.peer = peer_new(C.loop, 0, ice, relay, A.ca, (peer_cb_t){ on_signal, on_state, on_path, on_open, on_message, NULL }, NULL);
         if (C.known[0])
             peer_expect(C.peer, C.known);
     } else if (!strcmp(t, "signal") && C.peer) {
@@ -292,9 +197,9 @@ static int test(void)
     if (peer_global_init(NULL) < 0)
         return fail("cannot create a key");
     C.loop = EV_DEFAULT;
-    snprintf(w.url, sizeof w.url, "ws%s/ws/client", C.hub + 4); /* http -> ws, https -> wss */
-    snprintf(w.cookie, sizeof w.cookie, "%s", C.cookie);
-    snprintf(w.ca_file, sizeof w.ca_file, "%s", C.ca);
+    snprintf(w.url, sizeof w.url, "ws%s/ws/client", A.hub + 4); /* http -> ws, https -> wss */
+    snprintf(w.cookie, sizeof w.cookie, "%s", A.cookie);
+    snprintf(w.ca_file, sizeof w.ca_file, "%s", A.ca);
     snprintf(w.user_agent, sizeof w.user_agent, "yyfs-cli/" RD_VERSION);
     wsc_init(C.loop, (wsc_cb_t){ .on_open = hub_open, .on_message = hub_message, .on_state = hub_state }, NULL);
     wsc_configure(&w);
@@ -330,10 +235,10 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IOLBF, 0);
     rd_log_init("cli", RD_LOG_WARN);
-    snprintf(C.conf_path, sizeof C.conf_path, "%s/.config/yyfs/client.ini", rd_home_dir());
+    snprintf(A.conf, sizeof A.conf, "%s/.config/yyfs/client.ini", rd_home_dir());
     for (; i < argc && argv[i][0] == '-'; i++) {
         if (!strcmp(argv[i], "-c") && i + 1 < argc)
-            snprintf(C.conf_path, sizeof C.conf_path, "%s", argv[++i]);
+            snprintf(A.conf, sizeof A.conf, "%s", argv[++i]);
         else if (!strcmp(argv[i], "-v"))
             rd_log_level++;
         else
@@ -344,37 +249,35 @@ int main(int argc, char **argv)
     if (left < 1)
         return usage();
     if (!strcmp(a[0], "login") && left >= 3)
-        return login(a[1], a[2], left > 3 ? a[3] : NULL);
-    rd_conf_t *c = rd_conf_load(C.conf_path, &line);
+        return account_login(&A, a[1], a[2], left > 3 ? a[3] : NULL);
+    rd_conf_t *c = rd_conf_load(A.conf, &line);
     if (!c)
         return fail("log in first: yyfs-cli login HUB USER");
-    snprintf(C.hub, sizeof C.hub, "%s", rd_conf_get(c, "hub", "url", ""));
-    snprintf(C.cookie, sizeof C.cookie, "%s", rd_conf_get(c, "hub", "session", ""));
-    snprintf(C.ca, sizeof C.ca, "%s", rd_conf_get(c, "hub", "ca_file", ""));
+    account_load(&A);
     snprintf(C.nas, sizeof C.nas, "%s", left > 1 ? a[1] : "");
     snprintf(C.known, sizeof C.known, "%s", rd_conf_get(c, "known_nas", C.nas, ""));
     rd_conf_free(c);
     if (!strcmp(a[0], "code")) {
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "name", left > 1 ? a[1] : "");
-        cJSON *r = api("POST", "/api/v1/enroll/codes", b, NULL, 0);
+        cJSON *r = account_api(&A, "POST", "/api/v1/enroll/codes", b, NULL, 0);
         if (r)
-            printf("On the NAS, within 10 minutes, run:\n  yyfsd pair %s %s\n", C.hub, msg_str(r, "code", ""));
+            printf("On the NAS, within 10 minutes, run:\n  yyfsd pair %s %s\n", A.hub, msg_str(r, "code", ""));
         int ok = r != NULL;
         cJSON_Delete(r);
         return !ok;
     }
     if (!strcmp(a[0], "turn")) {
-        cJSON *r = api("GET", "/api/v1/turn", NULL, NULL, 0), *e;
+        cJSON *r = account_api(&A, "GET", "/api/v1/turn", NULL, NULL, 0), *e;
         if (r && left == 4 && !strcmp(a[1], "add")) {
             char pass[256];
-            ask("TURN password", pass, sizeof pass, 1);
+            account_ask("TURN password", pass, sizeof pass, 1);
             e = cJSON_CreateObject();
             cJSON_AddStringToObject(e, "url", a[2]);
             cJSON_AddStringToObject(e, "username", a[3]);
             cJSON_AddStringToObject(e, "credential", pass);
             cJSON_AddItemToArray(cJSON_GetObjectItemCaseSensitive(r, "servers"), e);
-            r = api("PUT", "/api/v1/turn", r, NULL, 0);
+            r = account_api(&A, "PUT", "/api/v1/turn", r, NULL, 0);
         }
         cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(r, "servers"))
             printf("%s  %s\n", msg_str(e, "url", ""), msg_str(e, "username", ""));

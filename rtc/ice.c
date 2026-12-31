@@ -696,6 +696,7 @@ void ice_info(const ice_t *ice, ice_info_t *o)
     o->path = p->path ? PATH_NAME[turnc_transport(ice->relays[p->path - 1])] : "direct";
     o->remote_type = CTYPE[ice->remote[p->remote].type];
     o->rtt_ms = p->rtt_ms;
+    o->silent = now((ice_t *)ice) - ice->consent_rx;
     addr_str(&ice->remote[p->remote].addr, o->remote, sizeof o->remote);
     if (p->path)
         snprintf(o->relay_url, sizeof o->relay_url, "%s", turnc_url(ice->relays[p->path - 1]));

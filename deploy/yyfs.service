@@ -1,0 +1,15 @@
+# The Linux app, for one person. Copy to ~/.config/systemd/user/, then:
+#   yyfs login https://hub.example.com anna
+#   systemctl --user enable --now yyfs
+[Unit]
+Description=yyfs folder
+
+[Service]
+ExecStart=/usr/local/bin/yyfs mount %h/yyfs
+Restart=on-failure
+RestartSec=5
+# finishing what is on its way to the disk; what the NAS lacks is sent after the next start
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

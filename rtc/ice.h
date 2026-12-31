@@ -23,6 +23,7 @@ typedef struct {
     const char *remote_type; /* the far end's candidate: "host", "srflx", "prflx", "relay" */
     char relay_url[300], local[64], remote[64];
     int rtt_ms;
+    double silent;      /* seconds since the far end last answered; it is asked every 4 */
 } ice_info_t;
 
 /* servers: a WebRTC iceServers array (may be NULL). Does not call back before returning.

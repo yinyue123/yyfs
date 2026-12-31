@@ -1,6 +1,7 @@
 # yyfs backend. The web client is built separately (package.json).
 #
 #   make          hub, NAS daemon and command line client, in build/
+#                 and the Linux app (build/yyfs) if libfuse3-dev is installed
 #   make test     build and run the backend tests
 #   make SAN=1    the same with the address and undefined behaviour sanitizers, in build/san/
 #
@@ -19,7 +20,7 @@ EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_EPOLL=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 
            -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
 DEFS    := -D_GNU_SOURCE $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
            -DINI_ALLOW_INLINE_COMMENTS=1 -DINI_STOP_ON_FIRST_ERROR=1 -DINI_MAX_LINE=1024
-INCS    := -Icommon -Irtc -Ithird_party/libev -Ithird_party/inih -Ithird_party/cjson -Ithird_party/picohttpparser \
+INCS    := -Icommon -Irtc -Ilibyyfs -Ithird_party/libev -Ithird_party/inih -Ithird_party/cjson -Ithird_party/picohttpparser \
            -Ithird_party/crypt_blowfish -Ithird_party/mbedtls/include -Ithird_party/usrsctp/usrsctplib
 CFLAGS  += $(OPT) -std=gnu11 -fno-strict-aliasing -ffunction-sections -fdata-sections $(INCS) $(DEFS)
 WARN    := -Wall -Wextra -Wno-unused-parameter -Wshadow -Wformat=2 -Wno-format-truncation
@@ -36,8 +37,15 @@ RTC    := $(wildcard rtc/*.c)
 HUB    := $(wildcard hub/*.c)
 NAS    := $(wildcard nas/*.c)
 CLI    := $(wildcard cli/*.c)
+LIB    := $(wildcard libyyfs/*.c)
+LINUX  := $(wildcard linux/*.c)
+FUSE_C := $(shell pkg-config --cflags fuse3 2>/dev/null)
+FUSE_L := $(shell pkg-config --libs fuse3 2>/dev/null)
 
 all: $(B)/yyfs-hub $(B)/yyfsd $(B)/yyfs-cli
+ifneq ($(FUSE_L),)
+all: $(B)/yyfs
+endif
 
 $(B)/libthird.a: $(call obj,$(TP_SRC))
 	ar rcs $@ $^
@@ -58,7 +66,14 @@ $(B)/yyfs-hub: $(call obj,$(HUB)) $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 $(B)/yyfsd: $(call obj,$(NAS)) $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
-$(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/librtc.a $(B)/libthird.a
+$(B)/libyyfs.a: $(call obj,$(LIB))
+	rm -f $@; ar rcs $@ $^
+$(B)/obj/linux/%.o: linux/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(FUSE_C) $(WARN) -MMD -MP -c $< -o $@
+$(B)/yyfs: $(call obj,$(LINUX)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(FUSE_L) $(LIBS)
+$(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 test: all
@@ -67,5 +82,5 @@ test: all
 clean:
 	rm -rf build
 
--include $(patsubst %.o,%.d,$(call obj,$(COMMON) $(RTC) $(HUB) $(NAS) $(CLI)))
+-include $(patsubst %.o,%.d,$(call obj,$(COMMON) $(RTC) $(HUB) $(NAS) $(CLI) $(LIB) $(LINUX)))
 .PHONY: all test clean
