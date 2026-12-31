@@ -207,8 +207,8 @@ void family_join(conn_t *c, const http_req_t *r)
         cJSON_AddStringToObject(b, "user", v.user);
         cJSON_AddStringToObject(b, "secret", v.secret);
         http_json(c, 200, b, NULL);
-    } else if (strlen(pass) < 10 || strlen(pass) > 200) {
-        http_error(c, 400, "bad_request", "The password needs at least 10 characters.");
+    } else if (strlen(pass) < 6 || strlen(pass) > 200) {
+        http_error(c, 400, "bad_request", "The password needs at least 6 characters.");
     } else if (!totp_check(v.user, v.secret, msg_str(in, "totp", ""))) {
         auth_fail(c);
         http_error(c, 401, "unauthorized", "This code is not right. Wait for the next one and try again.");

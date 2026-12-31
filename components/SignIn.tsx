@@ -59,7 +59,7 @@ function Join({ code, phone, wallpaper, done }: { code: string; phone: boolean; 
   const [who, setWho] = useState<{ user?: string; secret?: string; error?: string }>({}), [pass, setPass] = useState(""), [again, setAgain] = useState(""), [totp, setTotp] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { void join(code).then(setWho); }, [code]);
   const submit = async () => {
-    if (pass.length < 10) return setErr("Use at least 10 characters for the password.");
+    if (pass.length < 6) return setErr("Use at least 6 characters for the password.");
     if (pass !== again) return setErr("The two passwords are different.");
     if (totp.length !== 6) return setErr("Enter the 6 digits the authenticator app shows.");
     setBusy(true); setErr("");

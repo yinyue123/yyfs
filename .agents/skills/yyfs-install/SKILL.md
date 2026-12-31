@@ -42,12 +42,12 @@ Needed: Debian 12 or later or Ubuntu 24.04 or later, `amd64` or `arm64`, and `sy
 
 ## 3. Download
 
-Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.3; use a newer version if the page has one. Do not use 0.1.0.
+Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.4; use a newer version if the page has one. Do not use 0.1.0.
 
 Set `PKG` to `yyfs-hub`, `yyfsd` or `yyfs`:
 
 ```sh
-V=0.1.3 PKG=yyfs-hub A=$(dpkg --print-architecture)
+V=0.1.4 PKG=yyfs-hub A=$(dpkg --print-architecture)
 D=$(mktemp -d); chmod 755 "$D"; cd "$D"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/${PKG}_${V}_$A.deb"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/SHA256SUMS"
@@ -80,7 +80,7 @@ sudo yyfs-hub -t           # must say: configuration OK
 
 The hub gets and renews a Let's Encrypt certificate by itself. For a certificate of your own, turn `[acme]` and `domains` into comments with `;` and remove the `;` from the `[tls]` part.
 
-**User:** make the account. It asks for a password of at least 10 characters and shows a key, once, for an authenticator app:
+**User:** make the account. It asks for a password of at least 6 characters and shows a key, once, for an authenticator app:
 
 ```sh
 sudo yyfs-hub adduser NAME

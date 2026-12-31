@@ -69,7 +69,7 @@ export default function Setup({ phone }: { phone: boolean }) {
       if (!full.trim()) return setErr("Enter your name.");
       if (!/^[a-z][a-z0-9_-]{0,31}$/.test(u)) return setErr("The user name must start with a letter and use only a–z, digits, hyphens and underscores.");
       if (!(again && !pass && !pass2)) {
-        if (pass.length < 8) return setErr("Use at least 8 characters for the password.");
+        if (pass.length < 6) return setErr("Use at least 6 characters for the password.");
         if (pass !== pass2) return setErr("The two passwords are different.");
       }
       s.set({ fullName: full.trim(), user: u }); setUser(u); setPass(""); setPass2("");
@@ -79,7 +79,7 @@ export default function Setup({ phone }: { phone: boolean }) {
     go(steps[i + 1]);
   };
 
-  const pct = pass.length < 8 ? 0 : Math.min(3, 1 + +(pass.length > 11) + +(/[^a-z]/i.test(pass) && /[a-z]/i.test(pass)));
+  const pct = pass.length < 6 ? 0 : Math.min(3, 1 + +(pass.length > 11) + +(/[^a-z]/i.test(pass) && /[a-z]/i.test(pass)));
   const size = CATALOG.filter((a) => apps.includes(a.id)).reduce((n, a) => n + a.mb * 1e6, 0);
   const body: Record<Exclude<Step, "hello">, ReactNode> = {
     name: <><label className="su-lab">Server name<input className="field" value={name} maxLength={24} autoCapitalize="off" autoComplete="off" spellCheck={false} onChange={(e) => { setName(e.target.value.replace(/\s/g, "-")); setErr(""); }} /></label>
@@ -90,7 +90,7 @@ export default function Setup({ phone }: { phone: boolean }) {
       <label className="su-lab">User name<input className="field" value={user} placeholder={userFrom(full)} maxLength={32} autoCapitalize="off" autoComplete="username" spellCheck={false} onChange={(e) => { setUser(e.target.value); setErr(""); }} /></label>
       <div className="su-two"><label className="su-lab">Password<span className="su-pass"><input className="field" type={show ? "text" : "password"} value={pass} autoComplete="new-password" onChange={(e) => { setPass(e.target.value); setErr(""); }} /><button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button></span></label>
         <label className="su-lab">Password again<input className="field" type={show ? "text" : "password"} value={pass2} autoComplete="new-password" onChange={(e) => { setPass2(e.target.value); setErr(""); }} /></label></div>
-      <div className="su-meter" data-s={pct}><i /><i /><i /><span>{pass ? ["Too short", "Fair", "Good", "Strong"][pct] : again ? "Leave empty to keep your password" : "At least 8 characters"}</span></div>
+      <div className="su-meter" data-s={pct}><i /><i /><i /><span>{pass ? ["Too short", "Fair", "Good", "Strong"][pct] : again ? "Leave empty to keep your password" : "At least 6 characters"}</span></div>
       <p className="su-note">Preview: the password is only checked, not saved. Sign-in starts once the server is connected.</p></>,
     drives: <><div className="su-cards" role="group" aria-label="Protection">{(Object.keys(LEVELS) as Level[]).map((l) => { const L = LEVELS[l]; return <Card key={l} on={raid === l} onClick={() => setRaid(l)}><b>{L.title}{l === "raid5" && <em>Recommended</em>}</b><small>{L.safe}</small><span className="su-cap">{fmtSize(L.total)}<small>{L.name}</small></span></Card>; })}</div>
       {raid === "raid0" ? <p className="su-warn"><ShieldAlert size={17} />One broken drive means everything is lost. Only use this for files you have elsewhere.</p> : <p className="su-note">Preview: these are sample drives and nothing is erased. On a real server, this step erases them.</p>}</>,

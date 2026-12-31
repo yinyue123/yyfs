@@ -108,7 +108,7 @@ static int read_password(char *buf, size_t cap)
     struct termios t, old;
     int tty = isatty(0) && tcgetattr(0, &old) == 0;
     if (tty) {
-        fprintf(stderr, "Password (at least 10 characters): ");
+        fprintf(stderr, "Password (at least 6 characters): ");
         t = old;
         t.c_lflag &= (tcflag_t)~ECHO;
         tcsetattr(0, TCSANOW, &t);
@@ -132,8 +132,8 @@ static int add_user(const char *name)
         fprintf(stderr, "a user name has up to 40 letters, digits, dots, dashes and underscores\n");
         return 2;
     }
-    if (read_password(pw, sizeof pw) < 0 || strlen(pw) < 10) {
-        fprintf(stderr, "the password needs at least 10 characters\n");
+    if (read_password(pw, sizeof pw) < 0 || strlen(pw) < 6) {
+        fprintf(stderr, "the password needs at least 6 characters\n");
         return 2;
     }
     char *hash = auth_hash_password(pw);
