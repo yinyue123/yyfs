@@ -57,12 +57,12 @@ const speed = (n: number) => (n < 1000 ? "0 KB/s" : n < 999500 ? `${Math.round(n
 const delay = (ms: number) => `${ms < 1 ? "< 1" : Math.round(ms)} ms`;
 /** What the menu of the icon says; also in the phone's Control Center. */
 export function LineInfo({ alone = false }: { alone?: boolean }) {
-  const { phase, path, relay, rtt, nas, down, upward, relayOnly } = useNas(), on = phase === "online", over = path.startsWith("relay");
+  const { phase, path, relay, rtt, nas, down, upward, relayOnly, address } = useNas(), on = phase === "online", over = path.startsWith("relay");
   useEffect(() => { void refreshPath(); const t = setInterval(() => void refreshPath(), 2000); return () => clearInterval(t); }, []);
   useEffect(() => (alone ? watchSpeed() : undefined), [alone]);
   return <>
     <div className="line-top"><LineIcon size={26} /><span><b className="truncate">{nas || "NAS"}</b><small>{phaseLabel(phase, path)}</small></span></div>
-    {on && <dl><dt>Download</dt><dd>{speed(down)}</dd><dt>Upload</dt><dd>{speed(upward)}</dd><dt>Delay</dt><dd>{delay(rtt)}</dd>{over && relay && <><dt>Over</dt><dd>{host(relay)}</dd></>}</dl>}
+    {on && <dl><dt>Download</dt><dd>{speed(down)}</dd><dt>Upload</dt><dd>{speed(upward)}</dd><dt>Delay</dt><dd>{delay(rtt)}</dd>{address && <><dt>{over ? "Relay address" : "NAS address"}</dt><dd className="sel">{address}</dd></>}{over && relay && <><dt>TURN server</dt><dd>{host(relay)}</dd></>}</dl>}
     <p>{on ? (over ? `${relayOnly ? "You chose to always use a TURN server." : "No direct way was found, so a server passes the data on."} It cannot read your files.` : "Data goes straight to the NAS, without a server between.") : phase === "offline" ? "Check that it is switched on and connected to the internet." : "Looking for a way to the NAS."}</p>
   </>;
 }

@@ -256,7 +256,7 @@ async function main() {
 
     // --- settings and the line
     await page.click('.line-m > button'); await sleep(2300);
-    check("the icon in the menu bar says how it is connected", /Direct/.test(await page.$eval(".line-m > button", (e) => e.innerText)) && /Connected: Direct[^]*Delay[^]*ms/.test(await page.$eval(".line-pop", (e) => e.innerText)), await page.$eval(".line-pop", (e) => e.innerText)); await shot("8-line-direct");
+    check("the icon in the menu bar says how it is connected", /Direct/.test(await page.$eval(".line-m > button", (e) => e.innerText)) && /Connected: Direct[^]*Delay[^]*ms[^]*NAS address\s+[\d.\[\]a-f:]+:\d+/.test(await page.$eval(".line-pop", (e) => e.innerText)), await page.$eval(".line-pop", (e) => e.innerText)); await shot("8-line-direct"); const direct = await page.$eval(".line-pop .sel", (e) => e.innerText);
     fs.writeFileSync(D("Documents/big.bin"), randomBytes(60e6)); own(disk);
     let top = 0; const go = page.evaluate(async () => { for (let i = 0; i < 1; i++) await fetch("/nas/file/Documents/big.bin?v=1&type=application/octet-stream").then((r) => r.arrayBuffer()).catch(() => {}); });
     for (let i = 0; i < 30; i++) { top = Math.max(top, +(/↓ ([\d.]+) MB/.exec(await page.$eval(".line-s", (e) => e.innerText))?.[1] ?? 0)); if (i === 12) await shot("8-line-speed"); await sleep(100); } await Promise.race([go, sleep(15000)]);
@@ -264,7 +264,7 @@ async function main() {
     await byText("Connection Settings…", ".line-pop button");
     check("Settings shows the connection", (await see("Your own TURN servers")) && (await see("Always use a TURN server")));
     await label("Always use a TURN server");
-    check("switches to TURN and back while in use", (await page.waitForSelector('[aria-label^="Connected: Relay"]', { timeout: 15000 }).then(() => true, () => false)) && (await page.click(".line-m > button"), await sleep(2300), await shot("8-line-relay"), /^Relay/.test(await page.$eval(".line-m > button", (e) => e.innerText.trim())) && /Over/.test(await page.$eval(".line-pop", (e) => e.innerText))) && (await page.keyboard.press("Escape"), true) && (await label("Always use a TURN server"), await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 15000 }).then(() => true, () => false)));
+    check("switches to TURN and back while in use", (await page.waitForSelector('[aria-label^="Connected: Relay"]', { timeout: 15000 }).then(() => true, () => false)) && (await page.click(".line-m > button"), await sleep(2300), await shot("8-line-relay"), (await page.$eval(".line-pop .sel", (e) => e.innerText)) !== direct, /^Relay/.test(await page.$eval(".line-m > button", (e) => e.innerText.trim())) && /Relay address\s+[\d.\[\]a-f:]+:\d+\s+TURN server/.test(await page.$eval(".line-pop", (e) => e.innerText))) && (await page.keyboard.press("Escape"), true) && (await label("Always use a TURN server"), await page.waitForSelector('[aria-label="Connected: Direct"]', { timeout: 15000 }).then(() => true, () => false)));
     await shot("8-settings");
     nas.kill("SIGKILL");
     check("notices when the NAS goes away", await page.waitForSelector(".xfers", { timeout: 40000 }).then(() => true, () => false));
