@@ -312,6 +312,21 @@ async function main() {
     await tab.evaluate("yyfsOpen({})"); check("and the desktop opens again", await tabsAre("*Desktop"), await names());
     await press("Close Desktop"); check("closing the desktop alone goes back too", await soon(async () => await told() === "tabs,home,close,close", 6000), await told());
     await tab.close();
+    // the phone app loads the page before someone needs it
+    const pre = await ctx_tabs(page.browserContext());
+    await pre.goto(base + "/#in=tabs&wait=1"); await pre.waitForFunction("window.yyfsOpen", { timeout: 20000 }); await sleep(1000);
+    check("a page that waits opens nothing, and does not go away", await pre.$$eval(".ptab", (l) => l.length) === 0 && await pre.evaluate("told.join()") === "tabs", await pre.evaluate("told.join()"));
+    const began = Date.now(); await pre.evaluate('void yyfsOpen({ app: "word" })'); await pre.waitForSelector(".ptab.on", { timeout: 5000 });
+    check(`then an app opens at once (${Date.now() - began} ms)`, Date.now() - began < 1000);
+    await pre.goto("about:blank"); await pre.goto(base + "/#in=tabs&wait=1", { waitUntil: "domcontentloaded" }); await pre.waitForFunction("window.yyfsTabs && !window.yyfsOpen", { timeout: 20000, polling: 5 }).catch(() => {});
+    await pre.evaluate('history.replaceState(null, "", "#in=tabs&app=settings")'); check("what was asked while it connects opens then", await soon(async () => (await pre.$$eval(".ptab", (l) => l.map((e) => e.innerText.trim()))).join() === "Settings", 15000));
+    // iOS stops it for a while
+    const all = (p) => [p, ...spawnSync("pgrep", ["-P", p], { encoding: "utf8" }).stdout.split("\n").filter(Boolean).flatMap(all)], chrome = all(String(browser.process().pid));
+    for (const p of chrome) process.kill(+p, "SIGSTOP"); await sleep(30000); for (const p of chrome.reverse()) process.kill(+p, "SIGCONT");
+    const woke = Date.now(); await sleep(1100); fs.writeFileSync(D("Documents/After sleep.txt"), "x"); own(disk);
+    await pre.evaluate('void yyfsOpen({ file: "/Documents/After sleep.txt" })'); const back = await soon(async () => (await pre.$$eval(".ptab", (l) => l.map((e) => e.innerText.trim()))).some((n) => n.includes("After sleep")), 30000);
+    check(`after a sleep the page is connected again soon (${Date.now() - woke} ms)`, back && Date.now() - woke < 6000);
+    await pre.close();
 
     // --- someone else in the family
     await page.setViewport({ width: 1360, height: 850 }); await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });

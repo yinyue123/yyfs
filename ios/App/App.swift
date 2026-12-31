@@ -10,8 +10,8 @@ struct PhoneApp: App {
     var body: some Scene {
         WindowGroup { Root() }
             .onChange(of: scene) { _, s in
-                if s == .active { Backup.shared.kick(); Library.shared.reload() }
-                if s == .background { Backup.shared.schedule() }
+                if s == .active { Nas.shared.release(); Backup.shared.kick(); Library.shared.reload(); if Nas.shared.listed { WebPage.shared.prepare() } }
+                if s == .background { Nas.shared.hold(); Backup.shared.schedule() }
             }
     }
 }
@@ -65,7 +65,7 @@ struct Root: View {
             }
         }
         .onReceive(nas.$version) { _ in DispatchQueue.main.async { Library.shared.reload() } }
-        .onReceive(nas.$listed) { on in DispatchQueue.main.async { Backup.shared.kick(); if on { Task { await Drafts.shared.push() } } } }
+        .onReceive(nas.$listed) { on in DispatchQueue.main.async { Backup.shared.kick(); if on { Task { await Drafts.shared.push() }; if UIApplication.shared.applicationState != .background { WebPage.shared.prepare() } } } }
         .alert("yyfs", isPresented: Binding(get: { router.note != nil }, set: { if !$0 { router.note = nil } })) { Button("OK") {} } message: { Text(router.note ?? "") }
         .fullScreenCover(item: $router.page) { WebScreen(page: $0) }
         .fullScreenCover(item: $router.text) { TextSheet(node: $0) }

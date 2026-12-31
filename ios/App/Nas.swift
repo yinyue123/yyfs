@@ -1,6 +1,7 @@
 // The connection to the NAS and the list of what is on it.
 import CryptoKit
 import Foundation
+import Network
 import SwiftUI
 
 struct Node: Hashable, Identifiable {
@@ -103,7 +104,28 @@ final class Nas: ObservableObject {
     private var early: [String] = [] // changes that came while the list was on its way
     private var loading = false
 
-    private init() { who = Self.account() }
+    private let net = NWPathMonitor()
+    private var way = ""
+    private var grace = UIBackgroundTaskIdentifier.invalid
+
+    private init() {
+        who = Self.account()
+        net.pathUpdateHandler = { p in
+            let w = p.status == .satisfied ? p.availableInterfaces.map(\.name).joined(separator: " ") : ""
+            DispatchQueue.main.async { if !w.isEmpty { if !self.way.isEmpty, w != self.way { phone_moved() }; self.way = w } }
+        }
+        net.start(queue: .main)
+    }
+    /// Keeps the connection for as long as iOS lets us after someone looks at another app: about half a minute.
+    func hold() {
+        guard grace == .invalid else { return }
+        grace = UIApplication.shared.beginBackgroundTask(withName: "connection") { self.release() }
+    }
+    func release() {
+        guard grace != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(grace)
+        grace = .invalid
+    }
 
     private static func account() -> String? {
         var b = [CChar](repeating: 0, count: 340)

@@ -34,6 +34,8 @@ int  net_read(const char *type, cJSON *d, int fd, int64_t at, uint8_t **mem, siz
  * *sent, if given, counts the bytes that travelled, and changes while it runs. */
 int  net_write(cJSON *d, int fd, int64_t size, const uint8_t *recs, size_t n, cJSON **node, volatile int64_t *sent,
                const volatile int *stop, char *err, size_t cap);
+/* The network of this device changed: the line to the hub starts again at once. */
+void net_moved(void);
 /* After setting a stop: that upload ends with NET_LOST. 1: it can go on later, 2: what was sent is of no use. */
 void net_poke(void);
 

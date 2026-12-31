@@ -62,6 +62,7 @@ int phone_start(const char *dir, void (*online)(int), void (*changed)(const char
 void phone_stop(void) { net_stop(); }
 int  phone_wait(int ms) { return net_wait(ms); }
 void phone_poke(void) { net_poke(); }
+void phone_moved(void) { net_moved(); }
 
 void phone_status(char *path, int pcap, char *problem, int cap)
 {

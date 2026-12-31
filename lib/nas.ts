@@ -118,6 +118,27 @@ function openHub() {
   };
 }
 
+/** Phones stop a page in the background, and laptops sleep. The lines may be dead afterwards, but nobody says so. */
+function wake() {
+  if (["probing", "demo", "login", "pair"].includes(get().phase)) return;
+  const old = ws, p = pc;
+  if (old) old.onmessage = null;
+  clearTimeout(wsTimer);
+  retry = 0;
+  openHub(); // continues the session, or gets the list of devices, which starts one
+  old?.close();
+  if (!p || get().phase === "connecting") return;
+  const dead = () => { if (pc === p) { set({ phase: "lost" }); start(); } };
+  void Promise.race([send("info").then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 1500))]).then((ok) => { if (!ok) dead(); });
+}
+if (typeof window !== "undefined") {
+  let last = Date.now();
+  const look = () => { if (document.visibilityState !== "visible") return; const gone = Date.now() - last; last = Date.now(); if (gone > 5000) wake(); };
+  setInterval(look, 1000);
+  document.addEventListener("visibilitychange", look);
+  window.addEventListener("online", wake);
+}
+
 type Device = { id: string; name: string; online: boolean; owner: boolean; members?: string[]; invited?: string[]; version?: string };
 function onDevice(d: Device) {
   if (device && d.id !== device) return;
@@ -241,7 +262,7 @@ function onData(b: ArrayBuffer) {
   if (s.got === s.want) s.ok();
 }
 
-function send(t: string, d: Json, id = nextId++): Promise<Json> {
+function send(t: string, d: Json = {}, id = nextId++): Promise<Json> {
   return new Promise((ok, no) => {
     if (ctrl?.readyState !== "open") return no(new Lost());
     calls.set(id, { ok, no });

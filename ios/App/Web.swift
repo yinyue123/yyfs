@@ -33,6 +33,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         return w
     }
     private var watching = false
+    private var loaded = false
     private var home: URL?
 
     override init() {
@@ -59,15 +60,35 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         default: break
         }
     }
+    /// Loads the page and connects it before someone needs it, so that Word or the terminal are there at once.
+    func prepare() {
+        guard Nas.shared.who != nil, !loaded || problem != nil, Router.shared.page == nil else { return }
+        loaded = true
+        park()
+        Task { await open(Page(app: nil), wait: true) }
+    }
+    /// Behind the rest of the app: iOS stops pages that are in no window, and their connection with them.
+    func park() {
+        guard let w = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: { $0.isKeyWindow }) else { return }
+        view.endEditing(true)
+        view.accessibilityElementsHidden = true
+        view.frame = w.bounds
+        w.insertSubview(view, at: 0)
+    }
+    static func parkAgain(from v: UIView) { if let k = kept, k.view.superview === v { k.park() } }
     /// Opens it as a tab of the page that is there, or loads the page.
     func show(_ p: Page) async {
-        if problem == nil, let r = try? await view.callAsyncJavaScript("if (!window.yyfsOpen) return false; void window.yyfsOpen(a); return true", arguments: ["a": p.ask], contentWorld: .page), r as? Bool == true { return }
+        if problem == nil, let r = try? await view.callAsyncJavaScript("""
+            if (window.yyfsOpen) { void window.yyfsOpen(a); return true }
+            if (!window.yyfsTabs || !location.hash.includes("wait=1")) return false;
+            history.replaceState(null, "", "#" + h); return true // still connecting: it opens this then
+            """, arguments: ["a": p.ask, "h": p.hash], contentWorld: .page), r as? Bool == true { return }
         await open(p)
     }
-    func open(_ p: Page) async {
-        tabs = false
+    func open(_ p: Page, wait: Bool = false) async {
+        (tabs, loaded) = (false, true)
         var hub = [CChar](repeating: 0, count: 300), session = [CChar](repeating: 0, count: 256)
-        guard engine_session(Nas.dir, &hub, 300, &session, 256) == 0, let url = URL(string: String(cString: hub) + "/?" + String(Int(Date().timeIntervalSince1970)) + "#" + p.hash), let host = url.host else { problem = "Log in again."; return }
+        guard engine_session(Nas.dir, &hub, 300, &session, 256) == 0, let url = URL(string: String(cString: hub) + "/?" + String(Int(Date().timeIntervalSince1970)) + "#" + p.hash + (wait ? "&wait=1" : "")), let host = url.host else { problem = "Log in again."; return }
         var d: [HTTPCookiePropertyKey: Any] = [.name: Self.cookie, .value: String(cString: session).split(separator: "=", maxSplits: 1).last.map(String.init) ?? "", .domain: host, .path: "/",
                                                .expires: Date(timeIntervalSinceNow: 365 * 86400), .sameSitePolicy: "Strict", HTTPCookiePropertyKey("HttpOnly"): "TRUE"]
         if url.scheme == "https" { d[.secure] = "TRUE" }
@@ -83,7 +104,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         return r as? Bool ?? true
     }
     static func forget() async {
-        if let w = kept { WKWebsiteDataStore.default().httpCookieStore.remove(w); w.view.configuration.userContentController.removeAllScriptMessageHandlers(); w.view.loadHTMLString("", baseURL: nil); kept = nil }
+        if let w = kept { WKWebsiteDataStore.default().httpCookieStore.remove(w); w.view.configuration.userContentController.removeAllScriptMessageHandlers(); w.view.loadHTMLString("", baseURL: nil); w.view.removeFromSuperview(); kept = nil }
         let s = WKWebsiteDataStore.default().httpCookieStore
         for c in await s.allCookies() where c.name == cookie { await s.deleteCookie(c) }
     }
@@ -136,13 +157,24 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
     func downloadDidFinish(_ d: WKDownload) { got = saving.removeValue(forKey: ObjectIdentifier(d)) }
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) { saving[ObjectIdentifier(d)] = nil; Router.shared.fail(e) }
-    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { (tabs, problem) = (false, "The page was ended by iOS. Open it again.") }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
+        (tabs, loaded) = (false, false)
+        if view.accessibilityElementsHidden { prepare() } else { problem = "The page was ended by iOS. Open it again." }
+    }
 }
 
 private struct WebHost: UIViewRepresentable {
     let view: WKWebView
-    func makeUIView(context: Context) -> WKWebView { view }
-    func updateUIView(_ v: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        view.accessibilityElementsHidden = false
+        view.frame = v.bounds
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        v.addSubview(view)
+        return v
+    }
+    func updateUIView(_ v: UIView, context: Context) {}
+    static func dismantleUIView(_ v: UIView, coordinator: ()) { WebPage.parkAgain(from: v) }
 }
 
 struct WebScreen: View {

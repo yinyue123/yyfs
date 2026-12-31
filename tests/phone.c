@@ -6,6 +6,8 @@
 #include <unistd.h>
 
 #include "../ios/phone.h"
+#include "plat.h"
+#include "rd.h"
 
 static volatile int listed;
 static void online(int on) { listed = on; }
@@ -34,6 +36,18 @@ int main(int argc, char **argv)
         if (r == 0)
             fwrite(m, 1, n, stdout);
         free(m);
+    } else if (!strcmp(cmd, "frozen")) { /* waits until someone stopped this process for a while, as iOS does: ms until the NAS answers again */
+        uint64_t last = rd_now_ms(), t;
+        char *list = NULL;
+        double a, b;
+        printf("ready\n");
+        fflush(stdout);
+        for (; (t = rd_now_ms()) - last < 5000; last = t)
+            rd_sleep_ms(100);
+        while ((r = phone_tree(&list, &a, &b, why, sizeof why)) != 0 && rd_now_ms() - t < 90000)
+            rd_sleep_ms(50);
+        printf("%d %d\n", r, (int)(rd_now_ms() - t));
+        free(list);
     } else if (!strcmp(cmd, "again")) { /* logs out and in: the connection starts a second time */
         phone_stop();
         listed = 0;

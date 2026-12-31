@@ -22,7 +22,7 @@ export default function Shell() {
   const phase = useNas((s) => s.phase), user = useNas((s) => s.user), remote = isRemote();
   // The assistant sets up the sample server; a real one is set up on the NAS itself.
   const asked = useSettings((s) => s.setup), setup = remote ? "done" : asked, wallpaper = useSettings((s) => s.wallpaper);
-  useEffect(() => { void probe(); }, []);
+  useEffect(() => { void probe(); Object.assign(window, { yyfsTabs: true }); }, []);
   useEffect(() => { if (phase === "demo" || phase === "online") void initFs(); }, [phase]);
   useEffect(() => { if (remote && user) useSettings.getState().set({ user }); }, [remote, user]);
   // The phone app shows one document or movie in a page of its own: #file=/Documents/Plan.docx, or #app=word for a new one
@@ -38,7 +38,8 @@ export default function Shell() {
   useEffect(() => {
     if (!loaded) return;
     const q = new URLSearchParams(location.hash.slice(1));
-    void ask({ file: q.get("file") ?? undefined, app: q.get("app") ?? undefined, fresh: q.has("fresh") });
+    // wait: the phone app loaded this page before someone needs it
+    if (!q.has("wait")) void ask({ file: q.get("file") ?? undefined, app: q.get("app") ?? undefined, fresh: q.has("fresh") });
     Object.assign(window, { yyfsOpen: ask, yyfsDone: async () => { for (const w of useWM.getState().wins) await useWM.getState().close(w.id); return !useWM.getState().wins.length; } });
     return () => { Object.assign(window, { yyfsOpen: undefined, yyfsDone: undefined }); };
   }, [loaded]);

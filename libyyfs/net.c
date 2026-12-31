@@ -62,6 +62,9 @@ static struct {
     peer_t *peer;
     char sid[64], device[64];
     int up;                  /* the NAS is connected to the hub */
+    ev_tstamp moved_at;      /* then the old path is probably gone */
+    ev_tstamp seen;          /* when this thread last looked around */
+    int moved;               /* mu: the phone is on another network */
     long last_id;
 } N = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
@@ -211,10 +214,15 @@ static void on_wake(struct ev_loop *l, ev_async *w, int revents)
         xfer_t *x = N.queue;
         if (x && !(N.queue = x->next))
             N.tail = &N.queue;
-        int online = N.online, stop = N.stop;
+        int online = N.online, stop = N.stop, moved = N.moved;
+        N.moved = 0;
         pthread_mutex_unlock(&N.mu);
         if (stop)
             ev_break(l, EVBREAK_ALL);
+        else if (moved) {
+            N.moved_at = ev_now(l);
+            wsc_restart(); /* the NAS looks for a new path when both can talk again */
+        }
         if (!x)
             return;
         x->next = NULL;
@@ -277,14 +285,32 @@ static void retry_in(double s)
     ev_timer_start(N.loop, &N.retry);
 }
 
+/* Phones stop a program in the background, and laptops sleep. The lines are dead afterwards, but nobody tells us:
+ * waiting for that would take a minute. 1: it was so. */
+static int after_sleep(void)
+{
+    ev_tstamp t = ev_now(N.loop), gone = N.seen ? t - N.seen : 0;
+    ice_info_t i = { 0 };
+    N.seen = t;
+    if (gone < 5)
+        return 0;
+    if (N.peer)
+        peer_info(N.peer, &i);
+    LOGI("stopped for %.0f s", gone);
+    if (!N.peer || !N.online || i.silent > 4)
+        drop();
+    wsc_restart(); /* its list of devices starts the rest */
+    return 1;
+}
+
 /* A NAS that was switched off says nothing. Programs wait for it, so we give up earlier than WebRTC does. */
 static void on_watch(struct ev_loop *l, ev_timer *w, int revents)
 {
     ice_info_t i;
-    if (!N.peer || !N.online)
+    if (after_sleep() || !N.peer || !N.online)
         return;
     peer_info(N.peer, &i);
-    if (i.silent > (N.up ? 12 : 5.5)) {
+    if (i.silent > (N.up && ev_now(l) - N.moved_at > 20 ? 12 : 5.5)) {
         LOGI("the NAS does not answer");
         drop();
         retry_in(0.5);
@@ -516,7 +542,8 @@ static void *run(void *arg)
 int net_start(const net_conf_t *c)
 {
     N.conf = *c;
-    N.stop = N.online = 0; /* after another account */
+    N.stop = N.online = N.moved = 0; /* after another account */
+    N.seen = 0;
     N.queue = NULL;
     N.problem[0] = N.path[0] = 0;
     N.tail = &N.queue;
@@ -633,6 +660,16 @@ int net_read(const char *type, cJSON *d, int fd, int64_t at, uint8_t **mem, size
         cJSON_Delete(x.ack);
     free(x.mem);
     return r;
+}
+
+void net_moved(void)
+{
+    if (!N.running)
+        return;
+    pthread_mutex_lock(&N.mu);
+    N.moved = 1;
+    pthread_mutex_unlock(&N.mu);
+    ev_async_send(N.loop, &N.wake);
 }
 
 void net_poke(void) { ev_async_send(N.loop, &N.wake); }

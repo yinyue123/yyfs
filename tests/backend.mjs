@@ -5,6 +5,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import dgram from "node:dgram";
+import net from "node:net";
 
 const bin = path.resolve(process.argv[2] ?? "build");
 const dir = mkdtempSync(path.join(tmpdir(), "yyfs-test-"));
@@ -330,6 +331,17 @@ allow_private_peers = yes
     check("and a missing one", (await phone("check", "/Photos/2026/none.HEIC", "", digest)).text === "-2");
     check("an empty file is no problem", (await phone("send", "/Photos/2026/empty", f("empty"), at, 0, "")).text.startsWith("0 "));
     check("connects again after logging out", (await phone("again", "x")).text === "0");
+    // iOS stops the app in the background, and its lines go dead without a word
+    const ini = readFileSync(f("client.ini"), "utf8"), port = +/^url = \S+:(\d+)/m.exec(ini)[1], lines = [];
+    const wire = net.createServer((a) => { const b = net.connect(port, "127.0.0.1"), l = { dead: false }, on = (x, y) => x.on("data", (d) => l.dead || y.write(d)).on("error", () => {}).on("close", () => l.dead || y.destroy()); lines.push(l); on(a, b); on(b, a); }).listen(port + 700);
+    mkdirSync(f("iced")); writeFileSync(f("iced/client.ini"), ini.replace(/^(url = \S+:)\d+/m, `$1${port + 700}`), { mode: 0o600 });
+    const iced = spawn(path.join(bin, "phone"), [f("iced"), "frozen", "x"]); let said = ""; iced.stdout.on("data", (d) => (said += d));
+    await until("the phone", () => /ready/.test(said), 25000); await sleep(500);
+    iced.kill("SIGSTOP"); for (const l of lines) l.dead = true; await sleep(28000); iced.kill("SIGCONT");
+    await until("the phone after its sleep", () => /ready\s+\S+ \d+/.test(said), 95000).catch(() => {});
+    const [, how, ms] = /ready\s+(\S+) (\d+)/.exec(said) ?? [];
+    check(`an app that iOS had stopped is back at once (${ms} ms)`, how === "0" && ms < 3000, said);
+    iced.kill("SIGKILL"); wire.close();
   }
 
   // --- lockout, logout, restart

@@ -64,6 +64,7 @@ final class Tests: XCTestCase {
         allow(["Allow Full Access", "Allow Access to All Photos"], for: 90)
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
         account()
+        sleep(40) // while it makes small copies of everything, a slow Mac does not answer the test in time
         let done = app.staticTexts["All photos are on the NAS"]
         XCTAssert(done.waitForExistence(timeout: 180), app.debugDescription)
         shot("3 backed up")
@@ -179,6 +180,19 @@ final class Tests: XCTestCase {
         sleep(1)
         app.webViews.buttons["Close Desktop"].firstMatch.tap()
         XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        // It stays connected: also after another app was in front for longer than iOS lets us run.
+        XCUIDevice.shared.press(.home)
+        sleep(45)
+        app.activate()
+        XCTAssert(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'NAS connected'")).firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+        sleep(4)
+        let began = Date()
+        go("Terminal")
+        XCTAssert(app.webViews.buttons["Close Terminal"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        print("terminal after", Date().timeIntervalSince(began))
+        XCTAssertFalse(app.webViews.staticTexts["Connecting"].exists)
+        shot("18c again")
+        app.webViews.buttons["Home"].firstMatch.tap()
     }
 
     func see(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }

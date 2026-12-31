@@ -9,6 +9,7 @@
 int  phone_start(const char *dir, void (*online)(int), void (*changed)(const char *json)); /* both on another thread */
 void phone_stop(void);
 int  phone_wait(int ms); /* 1: connected */
+void phone_moved(void); /* on another network now */
 void phone_status(char *path, int pcap, char *problem, int cap);
 
 int  phone_tree(char **json, double *total, double *free_bytes, char *why, int cap); /* free() json */
