@@ -21,7 +21,9 @@ struct PhotosView: View {
             .navigationTitle("Photos")
             .switcher()
             .toolbar {
-                if !lib.items.isEmpty { ToolbarItem(placement: .topBarLeading) { Button(selecting ? "Cancel" : "Select") { selecting.toggle(); chosen = [] } } }
+                ToolbarItem(placement: .topBarLeading) {
+                    if selecting { Button("Cancel") { selecting = false; chosen = [] } } else { Button { Router.shared.section = .desktop } label: { Image(systemName: Place.desktop.symbol) }.accessibilityLabel("Open Desktop") }
+                }
                 if selecting {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Text(chosen.isEmpty ? "Select photos" : "\(chosen.count) selected").font(.subheadline.bold())
@@ -55,8 +57,14 @@ struct PhotosView: View {
                 ForEach(lib.months) { m in
                     Section {
                         ForEach(m.items) { i in
-                            Button { if selecting { if chosen.remove(i.id) == nil { chosen.insert(i.id) } } else { open = i } } label: { Tile(item: i, dense: columns > 4, chosen: selecting ? chosen.contains(i.id) : nil) }
-                                .buttonStyle(.plain).accessibilityIdentifier("photo").accessibilityLabel(i.date.formatted(date: .long, time: .shortened))
+                            Tile(item: i, dense: columns > 4, chosen: selecting ? chosen.contains(i.id) : nil)
+                                .onTapGesture { if !selecting { open = i } else if chosen.remove(i.id) == nil { chosen.insert(i.id) } }
+                                .onLongPressGesture {
+                                    if selecting { return }
+                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                    (selecting, chosen) = (true, [i.id])
+                                }
+                                .accessibilityElement().accessibilityAddTraits(.isButton).accessibilityIdentifier("photo").accessibilityLabel(i.date.formatted(date: .long, time: .shortened))
                         }
                     } header: {
                         Text(m.title).font(.headline).padding(.horizontal, 10).padding(.vertical, 5).background(.ultraThinMaterial, in: Capsule()).frame(maxWidth: .infinity, alignment: .leading).padding(6)

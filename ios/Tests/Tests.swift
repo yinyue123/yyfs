@@ -63,6 +63,11 @@ final class Tests: XCTestCase {
         sleep(3)
         shot("5 photo")
         app.buttons["Back"].firstMatch.tap()
+        sleep(1)
+        app.buttons.matching(identifier: "photo").allElementsBoundByIndex.last!.press(forDuration: 1.2)
+        XCTAssert(app.staticTexts["1 selected"].waitForExistence(timeout: 5), "a long press selects")
+        shot("5b select")
+        app.buttons["Cancel"].firstMatch.tap()
     }
 
     func free(_ choice: String, _ shotName: String) {
@@ -144,12 +149,14 @@ final class Tests: XCTestCase {
 
     func test7Desktop() {
         app.launch()
-        go("Desktop")
+        XCTAssert(app.buttons["Open Desktop"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["Open Desktop"].firstMatch.tap()
         let there = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Terminal'")).firstMatch.waitForExistence(timeout: 60)
         sleep(2)
         shot("18 desktop")
         XCTAssert(there, app.debugDescription)
-        go("Photos")
+        app.buttons["Back to Photos"].firstMatch.tap()
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 10))
     }
 
     func test6Word() {

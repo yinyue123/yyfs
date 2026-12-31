@@ -156,6 +156,7 @@ struct DesktopView: View {
                     }
                 }
                 .navigationTitle("Desktop").switcher()
+                .toolbar { ToolbarItem(placement: .topBarLeading) { Button { Router.shared.section = .photos } label: { Image(systemName: Place.photos.symbol) }.accessibilityLabel("Back to Photos") } }
                 .sheet(isPresented: Binding(get: { web.got != nil }, set: { if !$0 { web.got = nil } })) { if let u = web.got { ShareSheet(items: [u]) } }
         }
     }
