@@ -48,13 +48,14 @@ bun run build && bun run start
 
 ## Backend
 
-Written in C. The plan is in [backend.md](backend.md). Working so far: connecting; files, photos, movies and the terminal in the web client; the NAS as a folder on Linux. Served by `yyfs-hub`, the web client asks you to sign in and works on the NAS. Started with `bun run dev` or `bun run start`, it works on sample files in the browser.
+Written in C. The plan is in [backend.md](backend.md). Working so far: connecting; files, photos, movies and the terminal in the web client; the NAS as a folder on Linux and Mac. Served by `yyfs-hub`, the web client asks you to sign in and works on the NAS. Started with `bun run dev` or `bun run start`, it works on sample files in the browser.
 
 | Program | Runs on | Does |
 | --- | --- | --- |
 | `yyfs-hub` | a small public server | serves the web client, login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
 | `yyfsd` | the NAS | files, small versions of photos, movie conversion with FFmpeg, BitTorrent with Transmission, terminal |
 | `yyfs` | a Linux computer | shows your files as a folder, also offline; sends only what changed |
+| `yyfs.app` | a Mac | the same in the Finder, with a menu bar item |
 | `yyfs-cli` | anywhere | pairs a NAS and tests the connection |
 
 ```sh
@@ -64,6 +65,7 @@ bun run build:hub       # the web client as plain files in out/, for the hub's w
 make test               # hub, NAS, clients and Chrome on this machine
 sudo node tests/web.mjs # the web client in Chrome: files, terminal, photos, movies
 sudo node tests/mount.mjs # the Linux app: sync, offline, crashes, cache
+make build/keep && build/keep # the store of the Linux and Mac apps, without a network
 sudo tests/nat.sh       # two NATs, blocked UDP and a dropped line, in network namespaces
 ```
 
@@ -77,6 +79,14 @@ Set up, starting from the files in `deploy/`:
 To let your family in, open Settings > Users, type a name and send the person the link. They get their own folders and the shared Family folder, but no terminal.
 
 A NAS with very many folders needs more watches: `fs.inotify.max_user_watches`. For fast transfers over long distances, set `net.core.rmem_max=4194304` on the NAS.
+
+### The folder on a Mac
+
+Download `yyfs-…-mac.zip` from Releases, or run `make` on a Mac with Xcode, and put `yyfs.app` into Applications. It is not signed with an Apple developer certificate, so macOS stops it the first time: allow it in System Settings > Privacy & Security. Log in from the menu bar, then turn on yyfs in System Settings > General > Login Items & Extensions. Your files are in the Finder's sidebar and in `~/yyfs`.
+
+macOS decides how long it keeps copies of files, so the cache settings below do not apply to them. Leave the menu bar app running: it wakes the sync when macOS has put it to sleep.
+
+GitHub Actions builds the app and tests it on a Mac against a real hub and NAS, which run in a small Linux VM (`tests/mac.mjs`, `tests/vm/`).
 
 ### The folder on a Linux computer
 

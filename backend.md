@@ -94,7 +94,8 @@ File counts are estimates, headers included. Third-party libraries are not count
 2. Web client: files, terminal, photos. Then movies and BT.
 3. Block sync and cache in `libyyfs`, and with it the Linux client (FUSE mount and settings window), since it can be built and tested completely on the development machine. Then the Mac app with the disk mount, and backup to another client, including a restore test with a live database. Test by cutting the network mid-write, editing on two machines, opening a file over 1 GB, and checking that unsynced files are never removed.
    - Done: block sync, cache, working offline, and the Linux app as a program for the terminal (`yyfs login`, `mount`, `status`).
-   - Next: the Mac app, backup to another client, old versions, and the Linux settings window.
+   - Done: the Mac app with the folder in the Finder. Still missing there: the limits of 1 GB and 7 days (macOS decides), a developer certificate, tests on Intel.
+   - Next: backup to another client, old versions, and the Linux settings window.
 4. The phones: iPhone (shares its Swift code with the Mac app) and Android, with photo backup and movies.
 5. The Windows client. All six platforms are part of the plan; until its app is ready, each uses the web client.
 
@@ -102,7 +103,7 @@ File counts are estimates, headers included. Third-party libraries are not count
 - Mail, App Store and Docker control, and formatting drives or RAID. `yyfsd` uses a folder you choose.
 
 ## Limits here
-- This machine can test the hub, NAS, web and Linux parts. Its GPU is virtual, so hardware encoding needs your real NAS. Mac and iPhone apps need a Mac with Xcode: I can write the Swift code here, but it has to be built and tested there.
+- This machine can test the hub, NAS, web and Linux parts. Its GPU is virtual, so hardware encoding needs your real NAS. Mac and iPhone apps need a Mac with Xcode: GitHub Actions builds and tests the Mac app on one.
 
 ## Assumptions, until corrected
 - The NAS is x86-64 Debian with an Intel GPU.
