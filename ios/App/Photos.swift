@@ -24,7 +24,7 @@ struct PhotosView: View {
                 if selecting { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { selecting = false; chosen = [] } } }
                 if selecting {
                     ToolbarItemGroup(placement: .bottomBar) {
-                        Text(chosen.isEmpty ? "Select photos" : "\(chosen.count) selected").font(.subheadline.bold())
+                        Text(chosen.isEmpty ? "Select photos" : "\(chosen.count) selected").font(.subheadline.bold()).fixedSize()
                         Spacer()
                         Button(role: .destructive) { asking = true } label: { Image(systemName: "trash") }.disabled(chosen.isEmpty).accessibilityLabel("Delete")
                     }
