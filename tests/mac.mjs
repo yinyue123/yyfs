@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, ".."), b = (n) => path.resolve(ro
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "yyfs-mac-"))), f = (n) => path.join(dir, n), base = "http://localhost:18190";
 let passed = 0, failed = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 6000)}`); };
+const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 12000)}`); };
 const soon = async (fn, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } } return false; };
 const sha = (x) => createHash("sha1").update(x).digest("hex");
 const totp = (secret) => {
@@ -123,8 +123,11 @@ async function finder(secret) { // the real thing: macOS runs the extension
   check("macOS knows the extension", await soon(() => run("pluginkit", ["-m", "-A", "-i", "app.yyfs.files"]).out.includes("app.yyfs.files")), () => run("pluginkit", ["-m", "-A", "-v", "-p", "com.apple.fileprovider-nonui"]).out);
   await sleep(31000); // a code works once
   const l = run(yyfs, ["login", base, "anna"], { input: `a long password\n${totp(secret)}\n` }); check("the app logs in", l.code === 0, l.out);
-  const s = run(yyfs, ["show"]), at = s.out.trim().split("\n").at(-1); check("the folder is there", s.code === 0 && fs.existsSync(at), s.out);
-  const why = () => run("log", ["show", "--last", "4m", "--style", "compact", "--predicate", '(eventMessage CONTAINS[c] "yyfs" OR process CONTAINS "yyfs") AND NOT process IN {"kernel","node"}']).out.split("\n").filter((x) => /err|fail|den|refus|crash|not |invalid/i.test(x)).slice(-12).map((x) => x.slice(0, 330)).join("\n") + "\n" + run(yyfs, ["status"]).out;
+  const s = run(yyfs, ["show"]), at0 = s.out.trim().split("\n").at(-1); let at = at0; check("the folder is there", s.code === 0 && fs.existsSync(at), s.out);
+  const why = () => { let e = ""; try { e = fs.readdirSync(at).join(); } catch (x) { e = String(x); }
+    return `${at}: ${e}\n` + run("ls", ["-la", at]).out + run(yyfs, ["status"]).out + run("sh", ["-c", `d=$('${yyfs}' dir); ls -laR "$d" | head -40; grep -v session "$d/client.ini"; ls -t ~/Library/Logs/DiagnosticReports | head -5`]).out
+      + run("log", ["show", "--info", "--last", "3m", "--style", "compact", "--predicate", 'process == "yyfsFiles" AND NOT subsystem BEGINSWITH "com.apple.containermanager" AND NOT subsystem BEGINSWITH "com.apple.runningboard"']).out.split("\n").slice(0, 40).map((x) => x.slice(0, 260)).join("\n")
+      + "\n" + run("log", ["show", "--last", "3m", "--style", "compact", "--predicate", 'process == "fileproviderd" AND eventMessage CONTAINS "yyfs" AND eventMessage CONTAINS "rror"']).out.split("\n").slice(-12).map((x) => x.slice(0, 330)).join("\n"); };
   if (s.code !== 0) return console.log(why());
   // a person turns it on in System Settings, once
 const on = (ms) => soon(() => run(yyfs, ["enabled"]).code === 0, ms);
@@ -144,7 +147,7 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
     check("sync can be turned on", await on(15000), () => run(yyfs, ["enabled"]).out + run("log", ["show", "--last", "2m", "--style", "compact", "--predicate", '(process == "fileproviderd" AND eventMessage CONTAINS[c] "enabl") OR (process == "amfid") OR (process == "kernel" AND eventMessage CONTAINS "AMFI")']).out.slice(0, 2500));
   }
   const p = (x) => path.join(at, x), sh = (c) => run("sh", ["-c", c], { cwd: at });
-  const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
+  at = run(yyfs, ["show"]).out.trim().split("\n").at(-1); const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
   check("~/yyfs leads there", fs.realpathSync(homedir() + "/yyfs") === fs.realpathSync(at));
   fs.writeFileSync(p("Documents/finder.txt"), "written in the folder\n"); check("a file written there arrives", await soon(async () => (await nas("cat Documents/finder.txt")) === "written in the folder\n", 60000), why);
   await nas("mkdir -p Documents/deep; echo from the NAS > Documents/deep/nas.txt"); check("and one from the NAS can be read", await soon(() => fs.readFileSync(p("Documents/deep/nas.txt"), "utf8") === "from the NAS\n", 60000), why);
@@ -171,6 +174,6 @@ try {
   if (mac) try { await extension(); } catch (e) { failed++; console.log("FAIL", e.stack, dlog.slice(-1500)); drive?.kill("SIGKILL"); }
   if (mac && process.env.FINDER) await finder(secret);
 } catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
-drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
+if (mac) console.log(await nas("tail -12 /data/hub.log").catch(() => "")); drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
