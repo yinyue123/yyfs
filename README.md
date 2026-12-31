@@ -69,7 +69,7 @@ make build/keep && build/keep # the store of the Linux and Mac apps, without a n
 sudo tests/nat.sh       # two NATs, blocked UDP and a dropped line, in network namespaces
 ```
 
-Set up, starting from the files in `deploy/`:
+To let an AI agent such as Codex install it, give it `.agents/skills/yyfs-install/SKILL.md`. By hand, starting from the files in `deploy/`:
 
 1. On the public server: edit `hub.ini`, copy `out/` to its `web_root`, run `yyfs-hub adduser anna` and enter the key in your authenticator app, start `yyfs-hub`.
 2. Open `https://hub.example.com` and sign in. It shows the command to run on the NAS.
