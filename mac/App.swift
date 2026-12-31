@@ -15,6 +15,7 @@ final class Model: ObservableObject {
     @Published var atLogin = SMAppService.mainApp.status == .enabled
 
     init() {
+        Desktop.shared.signedOut = { [weak self] in Task { await self?.logout() } }
         Task {
             await run { if Shared.who != nil { try await Domain.show(); try await Domain.link() } }
             while true {
@@ -45,10 +46,13 @@ final class Model: ObservableObject {
         needCode = false
         who = Shared.who
         await run { try await Domain.show(); try await Domain.link() }
+        await Desktop.shared.open()
         return error.isEmpty
     }
 
     func logout() async {
+        guard who != nil else { return }
+        await Desktop.shared.forget()
         await run { try await Domain.hideAll(); engine_logout(Shared.dir) }
         who = Shared.who
     }
@@ -129,7 +133,18 @@ struct Login: View {
     }
 }
 
+/// Opening the app again, as from Applications, shows the desktop.
+@MainActor
+final class Again: NSObject, NSApplicationDelegate {
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        Task { await Desktop.shared.open() }
+        return true
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { false }
+}
+
 struct YyfsApp: App {
+    @NSApplicationDelegateAdaptor(Again.self) private var again
     @StateObject private var model = Model()
     @Environment(\.openWindow) private var openWindow
 
@@ -144,6 +159,7 @@ struct YyfsApp: App {
                 Button("Log In…") { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
             } else {
                 if model.off { Button("Open System Settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!) } }
+                Button("Open Desktop") { Task { await Desktop.shared.open() } }
                 Button("Open Folder") { Task { await model.open() } }
                 Button("Log Out") { Task { await model.logout() } }
             }

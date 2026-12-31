@@ -265,7 +265,13 @@ static void op_tree(req_t *r)
 {
     cJSON *a = cJSON_CreateArray();
     struct statvfs v;
-    space_scan(r->space, "/", a);
+    space_folders(r->space);
+    if (space_scan(r->space, "/", a) < 0) { /* never an empty list: clients would take it for the truth */
+        fail(r, errno);
+        LOGW("cannot read the files of %s: %s", r->space->user, r->err);
+        cJSON_Delete(a);
+        return;
+    }
     r->mem = (uint8_t *)cJSON_PrintUnformatted(a);
     r->bytes = (double)strlen((char *)r->mem);
     cJSON_Delete(a);

@@ -4,7 +4,7 @@
 #   make app SIGN="Developer ID Application: ..."    signed for others
 #   make build/drive                               the extension as a test program, see tests/mac.mjs
 
-VERSION ?= 0.1.5
+VERSION ?= 0.1.6
 SIGN  ?= -
 APP   := $(B)/yyfs.app
 APPEX := $(APP)/Contents/PlugIns/yyfsFiles.appex
@@ -23,8 +23,8 @@ STAMP = $(if $(filter -,$(SIGN)),,--options runtime --timestamp)
 
 $(B)/yyfsFiles: $(FILES) $(CDEPS) mac/mac.mk
 	$(call swift,-module-name yyfsFiles -parse-as-library -application-extension $(FILES) $(MACLIBS) -Xlinker -e -Xlinker _NSExtensionMain)
-$(B)/yyfs: mac/main.swift mac/App.swift mac/Domain.swift mac/Shared.swift $(CDEPS) mac/mac.mk
-	$(call swift,-module-name yyfs mac/main.swift mac/App.swift mac/Domain.swift mac/Shared.swift $(MACLIBS))
+$(B)/yyfs: mac/main.swift mac/App.swift mac/Desktop.swift mac/Look.swift mac/Domain.swift mac/Shared.swift $(CDEPS) mac/mac.mk
+	$(call swift,-module-name yyfs mac/main.swift mac/App.swift mac/Desktop.swift mac/Look.swift mac/Domain.swift mac/Shared.swift $(MACLIBS))
 $(B)/drive: tests/drive/main.swift $(FILES) $(CDEPS) mac/mac.mk
 	$(call swift,-module-name drive tests/drive/main.swift $(FILES) $(MACLIBS))
 

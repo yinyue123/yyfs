@@ -42,12 +42,12 @@ Needed: Debian 12 or later or Ubuntu 24.04 or later, `amd64` or `arm64`, and `sy
 
 ## 3. Download
 
-Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.5; use a newer version if the page has one. Do not use 0.1.0.
+Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.6; use a newer version if the page has one. Do not use 0.1.0.
 
 Set `PKG` to `yyfs-hub`, `yyfsd` or `yyfs`:
 
 ```sh
-V=0.1.5 PKG=yyfs-hub A=$(dpkg --print-architecture)
+V=0.1.6 PKG=yyfs-hub A=$(dpkg --print-architecture)
 D=$(mktemp -d); chmod 755 "$D"; cd "$D"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/${PKG}_${V}_$A.deb"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/SHA256SUMS"

@@ -172,6 +172,18 @@ int engine_login(const char *dir, const char *hub, const char *user, const char 
     return r < 0 && a.need_code ? 1 : r;
 }
 
+int engine_session(const char *dir, char *hub, int hub_cap, char *session, int session_cap)
+{
+    account_t a = { 0 };
+    rd_conf_t *c;
+    if (load(dir, &a, &c) < 0)
+        return -1;
+    rd_conf_free(c);
+    snprintf(hub, (size_t)hub_cap, "%s", a.hub);
+    snprintf(session, (size_t)session_cap, "%s", a.cookie);
+    return 0;
+}
+
 void engine_logout(const char *dir)
 {
     char conf[420];

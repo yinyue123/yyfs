@@ -82,7 +82,7 @@ A NAS with very many folders needs more watches: `fs.inotify.max_user_watches`. 
 
 ### The folder on a Mac
 
-Download `yyfs-…-mac.zip` from Releases, or run `make` on a Mac with Xcode, and put `yyfs.app` into Applications. It is not signed with an Apple developer certificate, so macOS stops it the first time: allow it in System Settings > Privacy & Security. Log in from the menu bar, then turn on yyfs in System Settings > General > Login Items & Extensions. Your files are in the Finder's sidebar and in `~/yyfs`.
+Download `yyfs-…-mac.zip` from Releases, or run `make` on a Mac with Xcode, and put `yyfs.app` into Applications. It is not signed with an Apple developer certificate, so macOS stops it the first time: allow it in System Settings > Privacy & Security. Log in from the menu bar, then turn on yyfs in System Settings > General > Login Items & Extensions. Your files are in the Finder's sidebar and in `~/yyfs`. "Open Desktop" in the menu bar shows the web desktop in a window.
 
 macOS decides how long it keeps copies of files, so the cache settings below do not apply to them. Leave the menu bar app running: it wakes the sync when macOS has put it to sleep.
 

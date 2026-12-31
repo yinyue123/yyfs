@@ -42,7 +42,7 @@ export default function Files() {
   let cwd = hist.list[hist.i];
   if (cwd !== "recents" && cwd !== "/" && !nodes[cwd]) cwd = "/";
   const real = cwd !== "recents", inTrash = cwd === TRASH || cwd.startsWith(TRASH + "/"), dir = real ? cwd : "/Documents";
-  const go = (p: string) => { if (p !== cwd) setHist((h) => ({ list: [...h.list.slice(0, h.i + 1), p], i: h.i + 1 })); setSel([]); setQ(""); setDetail(true); };
+  const go = (p: string) => { if (p !== "/" && p !== "recents" && !nodes[p]) return void toast(`“${labelOf(p)}” is missing on the NAS.`); if (p !== cwd) setHist((h) => ({ list: [...h.list.slice(0, h.i + 1), p], i: h.i + 1 })); setSel([]); setQ(""); setDetail(true); };
   const step = (d: number) => { setHist((h) => ({ ...h, i: Math.max(0, Math.min(h.list.length - 1, h.i + d)) })); setSel([]); };
   useEffect(() => { if (args.path) go(args.path); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [args]);
   useEffect(() => setTitle(labelOf(cwd)), [cwd, setTitle]);

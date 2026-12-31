@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/mac.yml, mac/**, common/**, rtc/**, libyyfs/**, cli/**, hub/**, nas/**, third_party/**, tests/mac.mjs, tests/keep.c, tests/drive/**, tests/vm/**, packaging/notices.sh, Makefile]
+    paths: [.github/workflows/mac.yml, mac/**, common/**, rtc/**, libyyfs/**, cli/**, hub/**, nas/**, third_party/**, tests/mac.mjs, tests/keep.c, tests/drive/**, tests/vm/**, components/**, lib/**, app/**, apps/**, packaging/notices.sh, Makefile]
 concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 
@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross cpio xz-utils kmod
+      - run: npm install -g bun@1.5.0 && bun install --frozen-lockfile && bun run build:hub > /dev/null
       - run: tests/vm/build.sh
       - uses: actions/upload-artifact@v5
         with: { name: vm, path: build/vm, retention-days: 1 }

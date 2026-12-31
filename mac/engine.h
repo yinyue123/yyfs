@@ -11,6 +11,8 @@ int  engine_ready(int ms); /* 1: there is a list of files */
 int  engine_who(const char *dir, char *out, int cap);
 /* Logs in and writes client.ini. 0; 1: the account also wants a code; or -1. Why is in why. */
 int  engine_login(const char *dir, const char *hub, const char *user, const char *pass, const char *code, const char *ca, char *why, int cap);
+/* The address and "yyfs_session=…" for the web desktop. -1: not logged in. */
+int  engine_session(const char *dir, char *hub, int hub_cap, char *session, int session_cap);
 void engine_logout(const char *dir);
 
 #endif

@@ -1,4 +1,5 @@
 // Without arguments the menu bar app. With them, the same things from the terminal; the tests use this.
+import AppKit
 import FileProvider
 import Foundation
 
@@ -27,6 +28,10 @@ case "show": finish { try await Domain.show(); try await Domain.link(); say(try 
 case "enabled": finish { if await Domain.present()?.userEnabled != true { throw NSFileProviderError(.providerNotFound) } }
 case "hide": finish { try await Domain.hideAll() }
 case "status": say(FileManager.default.contents(atPath: Shared.dir + "/status").flatMap { String(data: $0, encoding: .utf8) } ?? "{\"running\":false}")
+case "look" where args.count == 2:
+    let ui = NSApplication.shared
+    Task { @MainActor in exit(await Look.run(args[1]) ? 0 : 1) }
+    ui.run()
 case let a? where !a.hasPrefix("-"):
     say("usage: yyfs login HUB USER [CA_FILE] | show | enabled | hide | status | dir")
     exit(2)

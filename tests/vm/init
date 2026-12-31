@@ -19,6 +19,7 @@ host = localhost
 state_dir = /data/hub
 [http]
 listen = 0.0.0.0:18190
+web_root = /web
 [turn]
 listen = 0.0.0.0:13590
 public_ip = 127.0.0.1

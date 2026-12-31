@@ -11,6 +11,7 @@
 <key>CFBundleVersion</key><string>@VERSION@</string>
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSLocalNetworkUsageDescription</key><string>yyfs connects directly to your NAS when it is on the same network. That is faster.</string>
 <key>NSExtension</key><dict>
 	<key>NSExtensionPointIdentifier</key><string>com.apple.fileprovider-nonui</string>
 	<key>NSExtensionPrincipalClass</key><string>FileProviderExtension</string>

@@ -156,6 +156,10 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
   fs.rmSync(p("Projects/moved.txt")); check("a removed file goes there too", await soon(async () => !(await nas("ls Projects")).includes("moved"), 60000), why);
   const big = randomBytes(20e6); fs.writeFileSync(p("Movies/finder.bin"), big); check("a large file", await soon(async () => (await nas("sha1sum < Movies/finder.bin")).startsWith(sha(big)), 120000), why);
   await nas("rm Documents/deep/nas.txt"); check("a file removed on the NAS disappears", await soon(() => !fs.existsSync(p("Documents/deep/nas.txt")), 60000), why);
+  // the web desktop in a window of the app
+  const pics = path.resolve(root, "out-ci"); fs.mkdirSync(pics, { recursive: true }); const lk = run(yyfs, ["look", pics], { timeout: 240000 }); let L = {}; try { L = JSON.parse(lk.out.trim().split("\n").at(-1)); } catch { /* below */ }
+  console.log("     " + JSON.stringify(L)); const wy = () => `${lk.code} ${lk.out.slice(-3000)}`;
+  check("the desktop opens in the app, already signed in", L.opens && L.desktop, wy); check("downloads go to the Downloads folder", L.download, wy); check("signing out there is noticed, and nothing else is", L.calm && L.signedOut && L.closed, wy);
   check("the menu bar app is still running", run("pgrep", ["-x", "yyfs"]).code === 0, () => run("sh", ["-c", "ls -t ~/Library/Logs/DiagnosticReports | head"]).out); spawnSync("killall", ["yyfs"]); const h = run(yyfs, ["hide"]); check("logging out takes the folder away", h.code === 0 && (await soon(() => !fs.existsSync(p("Documents")))), h.out);
 }
 

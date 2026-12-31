@@ -40,7 +40,8 @@ int   space_meta(space_t *s, const char *path, const char *sub);
 /* [path, size or -1 for a folder, mtime in ms, original place if in the Trash]; NULL if not there. */
 cJSON *space_node(space_t *s, const char *path);
 /* Appends everything below dir to out, and watches it for changes. */
-void  space_scan(space_t *s, const char *dir, cJSON *out);
+int   space_scan(space_t *s, const char *dir, cJSON *out); /* 0, or -1 and errno */
+void  space_folders(space_t *s);
 /* Call on the loop around a scan that runs on a thread. */
 void  space_hold(space_t *s, int on);
 

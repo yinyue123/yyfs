@@ -31,8 +31,49 @@ int space_is_fixed(const char *p)
     return 0;
 }
 
+/* The same without openat2, one name at a time: kernels before 5.6, and containers that forbid the call. */
+static int open_steps(int fd, const char *rel, int flags, mode_t mode)
+{
+    int at = fd;
+    for (;;) {
+        char name[256];
+        const char *e = strchr(rel, '/');
+        size_t n = e ? (size_t)(e - rel) : strlen(rel);
+        int next = -1;
+        errno = ENAMETOOLONG;
+        if (n < sizeof name) {
+            memcpy(name, rel, n);
+            name[n] = 0;
+            errno = EXDEV;
+            if (strcmp(name, "..")) /* O_DIRECTORY with O_NOFOLLOW: a link is refused */
+                next = !e || !e[1] ? openat(at, n ? name : ".", flags | O_CLOEXEC | O_NOFOLLOW, mode)
+                                   : openat(at, n ? name : ".", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        }
+        int err = errno;
+        if (at != fd)
+            close(at);
+        errno = err;
+        if (next < 0 || !e || !e[1])
+            return next;
+        at = next;
+        rel = e + 1;
+    }
+}
+
 static int open_rel(int fd, const char *rel, int flags, mode_t mode)
 {
+    static volatile int works; /* 1 yes, -1 no */
+    if (!works) {
+        struct open_how h = { .flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS };
+        int t = (int)syscall(SYS_openat2, fd, ".", &h, sizeof h);
+        works = t >= 0 ? 1 : -1;
+        if (t >= 0)
+            close(t);
+        else
+            LOGI("this system has no openat2 (%s): using openat", strerror(errno));
+    }
+    if (works < 0)
+        return open_steps(fd, rel, flags, mode);
     struct open_how how = { .flags = (unsigned)(flags | O_CLOEXEC), .mode = mode, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS };
     return (int)syscall(SYS_openat2, fd, rel, &how, sizeof how);
 }
@@ -184,11 +225,25 @@ static void scan(space_t *s, int fd, const char *dir, cJSON *out, int depth)
     closedir(d);
 }
 
-void space_scan(space_t *s, const char *dir, cJSON *out)
+int space_scan(space_t *s, const char *dir, cJSON *out)
 {
     int fd = space_open(s, dir, O_RDONLY | O_DIRECTORY, 0);
-    if (fd >= 0)
-        scan(s, fd, dir, out, 0);
+    if (fd < 0)
+        return -1;
+    scan(s, fd, dir, out, 0);
+    return 0;
+}
+
+/* The folders everybody has. Also after someone removed one in a shell. */
+void space_folders(space_t *s)
+{
+    for (size_t i = 0; i < RD_ARRAY_LEN(FOLDERS); i++) {
+        struct stat st;
+        if (mkdirat(s->fd, FOLDERS[i], 0755) < 0 && errno != EEXIST)
+            LOGW("cannot create %s/%s: %s", s->root, FOLDERS[i], strerror(errno));
+        else if (fstatat(s->fd, FOLDERS[i], &st, AT_SYMLINK_NOFOLLOW) == 0 && !S_ISDIR(st.st_mode))
+            LOGW("%s/%s is not a folder but a link or file, so it is not shown. For a folder on another disk use a bind mount.", s->root, FOLDERS[i]);
+    }
 }
 
 static void arm(space_t *s)
@@ -342,8 +397,7 @@ space_t *space_get(struct ev_loop *loop, const char *base, const char *user, cha
     s->fd = fd;
     s->nfd = nfd;
     pthread_mutex_init(&s->mu, NULL);
-    for (size_t i = 0; i < RD_ARRAY_LEN(FOLDERS); i++)
-        mkdirat(fd, FOLDERS[i], 0755);
+    space_folders(s);
     ev_io_init(&s->nio, on_notify, nfd, EV_READ);
     s->nio.data = s;
     ev_io_start(loop, &s->nio);

@@ -25,7 +25,9 @@ const until = async (what, fn, ms = 15000) => { for (const end = Date.now() + ms
 const soon = (fn, ms) => until("", fn, ms).catch(() => false);
 const NOBODY = process.env.AS_ROOT ? ["env", []] : ["setpriv", ["--reuid=65534", "--regid=65534", "--clear-groups"]];
 const start = (cmd, args) => { const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] }); p.log = ""; p.stdout.on("data", (d) => (p.log += d)); p.stderr.on("data", (d) => (p.log += d)); p.on("exit", (c, s) => { p.code = c ?? s; }); procs.push(p); return p; };
-const startNas = () => start(NOBODY[0], [...NOBODY[1], f("yyfsd"), "-c", f("nas.ini"), "-v"]);
+/** OLD=1: as on a kernel without openat2 */
+const OLD = process.env.OLD ? ["strace", "-D", "-f", "-qq", "-o", "/dev/null", "-e", "trace=openat2", "-e", "inject=openat2:error=ENOSYS"] : [];
+const startNas = () => start(NOBODY[0], [...NOBODY[1], ...OLD, f("yyfsd"), "-c", f("nas.ini"), "-v"]);
 const totp = (secret) => {
   const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join(""), key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2))), m = Buffer.alloc(8);
   m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));

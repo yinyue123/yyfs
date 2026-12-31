@@ -101,8 +101,9 @@ function seed(): Record<string, FNode> {
 }
 
 /* ---------- store ---------- */
-type FsState = { nodes: Record<string, FNode>; ready: boolean };
-export const useFs = create<FsState>(() => ({ nodes: {}, ready: false }));
+/** error: why the list of files does not come, while it is tried again. */
+type FsState = { nodes: Record<string, FNode>; ready: boolean; error: string };
+export const useFs = create<FsState>(() => ({ nodes: {}, ready: false, error: "" }));
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const commit = (nodes: Record<string, FNode>) => {
@@ -270,7 +271,7 @@ async function reload() {
   const old = nodes(), out: Record<string, FNode> = {};
   for (const n of await readTree()) out[n[0]] = fromNas(n, old[n[0]]);
   for (const [p, n] of pending) out[p] = n;
-  useFs.setState({ nodes: out, ready: true });
+  useFs.setState({ nodes: out, ready: true, error: "" });
 }
 async function initRemote() {
   let first = true;
@@ -287,7 +288,9 @@ async function initRemote() {
   // Changes made while the line was down were not announced.
   nasEvents.online = () => { if (!first) void reload().catch(() => {}); };
   await startWorker();
-  await reload();
+  for (;;) {
+    try { await reload(); break; } catch (e) { useFs.setState({ error: (e as Error).message }); await new Promise((r) => setTimeout(r, 3000)); }
+  }
   first = false;
 }
 async function readRemote(n: FNode) {

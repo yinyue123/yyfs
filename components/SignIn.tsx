@@ -2,12 +2,13 @@
 import { ArrowRight, HardDrive, KeyRound, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { join, login, logout, useNas } from "@/lib/nas";
+import { useFs } from "@/lib/fs";
 import { useSettings } from "@/lib/store";
 import { Btn, cx, PasswordField } from "./ui";
 
 /** Shown until the files are there: sign in, add the NAS, or wait for it. */
 export default function SignIn({ phone }: { phone: boolean }) {
-  const { phase, nas } = useNas(), wallpaper = useSettings((s) => s.wallpaper);
+  const { phase, nas } = useNas(), noFiles = useFs((s) => s.error), wallpaper = useSettings((s) => s.wallpaper);
   const [user, setUser] = useState(""), [pass, setPass] = useState(""), [code, setCode] = useState(""), [asked, setAsked] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!user || !pass) return setErr("Fill in your user name and password.");
@@ -35,7 +36,8 @@ export default function SignIn({ phone }: { phone: boolean }) {
               <PasswordField label="Password" value={pass} autoComplete="current-password" onChange={(e) => setPass(e.target.value)} /></> :
               <label className="su-lab">Code<input className="field" autoFocus value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
             </div></> : phase === "pair" ? <Pair /> : phase === "offline" ? <>
-            <h1>{nas || "Your NAS"} is offline</h1><p className="su-sub">Check that it is switched on and connected to the internet. This page continues by itself.</p></> : <>
+            <h1>{nas || "Your NAS"} is offline</h1><p className="su-sub">Check that it is switched on and connected to the internet. This page continues by itself.</p></> : noFiles && phase === "online" ? <>
+            <h1>Your files cannot be shown</h1><p className="su-sub" role="alert">{nas || "The NAS"} says: {noFiles}</p><p className="su-note">More is in its log: journalctl -u yyfsd. This page goes on trying.</p></> : <>
             <h1>Connecting</h1><p className="su-sub" role="status">Looking for the best way to {nas || "your NAS"}…</p><span className="spin signin-spin" /></>}
         </div>
         {err && <p className="su-err" role="alert">{err}</p>}
