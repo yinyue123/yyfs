@@ -39,7 +39,7 @@ bun run build && bun run start
 - Files: replace the internals of `lib/fs.ts`.
 - Terminal: replace `run` in `lib/shell.ts` with a connection to a real shell.
 - App Store and Docker: replace the actions in `lib/engine.ts`. Controlling Docker means controlling the whole server, so add sign-in first.
-- Mail, notes: `apps/Mail.tsx` and `apps/Notes.tsx` keep their data in local storage.
+- Mail: `apps/Mail.tsx` keeps its data in local storage. Notes are Markdown files in `Documents/Notes`, on the web and on the iPhone.
 - Storage, network and users: replace `lib/mock.ts`.
 
 ## Shortcuts

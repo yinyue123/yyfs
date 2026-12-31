@@ -3,30 +3,36 @@ import SwiftUI
 import WebKit
 
 struct Page: Identifiable {
-    var file: String?, app: String?
+    var file: String?, app: String?, fresh = false // a new window, also if one is open
     init(file: String) { self.file = file }
-    init(app: String?) { self.app = app }
+    init(app: String?, fresh: Bool = false) { (self.app, self.fresh) = (app, fresh) }
     var id: String { file ?? app ?? "" }
     var whole: Bool { file == nil && app == nil }
     var title: String { file.map { ($0 as NSString).lastPathComponent } ?? (app == nil ? "Web Desktop" : "") }
-    var hash: String { let c = CharacterSet.alphanumerics; return file.map { "file=" + ($0.addingPercentEncoding(withAllowedCharacters: c) ?? "") } ?? app.map { "app=" + $0 } ?? "in=app" }
+    /// "in=tabs" is for servers since 0.1.8; older ones show the file or app alone, or the whole desktop.
+    var hash: String { let c = CharacterSet.alphanumerics; return "in=tabs" + (file.map { "&file=" + ($0.addingPercentEncoding(withAllowedCharacters: c) ?? "") } ?? "") + (app.map { "&app=" + $0 } ?? "") + (fresh ? "&fresh=1" : "") }
+    var ask: [String: Any] { var d: [String: Any] = ["fresh": fresh]; d["file"] = file; d["app"] = app; return d }
 }
 
 @MainActor
-final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKHTTPCookieStoreObserver {
+final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKHTTPCookieStoreObserver, WKScriptMessageHandler {
     static let cookie = "yyfs_session"
     let view: WKWebView
     @Published var problem: String?
     @Published var got: URL? // downloaded
-    /// The whole desktop. Stays as it is while someone looks at another part of the app.
+    /// The page has its own bar with tabs, so it needs no title.
+    @Published var tabs = false
+    /// Set by the screen that shows the page.
+    var leave: (() -> Void)?
+    /// One page for all: its tabs stay as they are while someone looks at another part of the app.
     private static var kept: WebPage?
-    static var desktop: WebPage {
+    static var shared: WebPage {
         if let kept { return kept }
         let w = WebPage()
         kept = w
-        Task { await w.open(Page(app: nil)); WKWebsiteDataStore.default().httpCookieStore.add(w) }
         return w
     }
+    private var watching = false
     private var home: URL?
 
     override init() {
@@ -35,6 +41,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         c.mediaTypesRequiringUserActionForPlayback = []
         view = WKWebView(frame: .zero, configuration: c)
         super.init()
+        c.userContentController.add(self, name: "yyfs")
         view.navigationDelegate = self
         view.uiDelegate = self
         view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -43,15 +50,31 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         view.isInspectable = true
         #endif
     }
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard m.frameInfo.isMainFrame, let s = m.body as? String else { return }
+        switch s {
+        case "tabs": tabs = true
+        case "notabs": tabs = false
+        case "home", "close": view.pauseAllMediaPlayback(); leave?()
+        default: break
+        }
+    }
+    /// Opens it as a tab of the page that is there, or loads the page.
+    func show(_ p: Page) async {
+        if problem == nil, let r = try? await view.callAsyncJavaScript("if (!window.yyfsOpen) return false; void window.yyfsOpen(a); return true", arguments: ["a": p.ask], contentWorld: .page), r as? Bool == true { return }
+        await open(p)
+    }
     func open(_ p: Page) async {
+        tabs = false
         var hub = [CChar](repeating: 0, count: 300), session = [CChar](repeating: 0, count: 256)
-        guard engine_session(Nas.dir, &hub, 300, &session, 256) == 0, let url = URL(string: String(cString: hub) + "/#" + p.hash), let host = url.host else { problem = "Log in again."; return }
+        guard engine_session(Nas.dir, &hub, 300, &session, 256) == 0, let url = URL(string: String(cString: hub) + "/?" + String(Int(Date().timeIntervalSince1970)) + "#" + p.hash), let host = url.host else { problem = "Log in again."; return }
         var d: [HTTPCookiePropertyKey: Any] = [.name: Self.cookie, .value: String(cString: session).split(separator: "=", maxSplits: 1).last.map(String.init) ?? "", .domain: host, .path: "/",
                                                .expires: Date(timeIntervalSinceNow: 365 * 86400), .sameSitePolicy: "Strict", HTTPCookiePropertyKey("HttpOnly"): "TRUE"]
         if url.scheme == "https" { d[.secure] = "TRUE" }
         if let c = HTTPCookie(properties: d) { await WKWebsiteDataStore.default().httpCookieStore.setCookie(c) }
         home = url
         problem = nil
+        if !watching { watching = true; WKWebsiteDataStore.default().httpCookieStore.add(self) }
         view.load(URLRequest(url: url))
     }
     /// Saves. False: that did not work.
@@ -60,7 +83,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         return r as? Bool ?? true
     }
     static func forget() async {
-        if let w = kept { WKWebsiteDataStore.default().httpCookieStore.remove(w); w.view.loadHTMLString("", baseURL: nil); kept = nil }
+        if let w = kept { WKWebsiteDataStore.default().httpCookieStore.remove(w); w.view.configuration.userContentController.removeAllScriptMessageHandlers(); w.view.loadHTMLString("", baseURL: nil); kept = nil }
         let s = WKWebsiteDataStore.default().httpCookieStore
         for c in await s.allCookies() where c.name == cookie { await s.deleteCookie(c) }
     }
@@ -113,7 +136,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
     func downloadDidFinish(_ d: WKDownload) { got = saving.removeValue(forKey: ObjectIdentifier(d)) }
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) { saving[ObjectIdentifier(d)] = nil; Router.shared.fail(e) }
-    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { problem = "The page was ended by iOS. Open it again." }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { (tabs, problem) = (false, "The page was ended by iOS. Open it again.") }
 }
 
 private struct WebHost: UIViewRepresentable {
@@ -124,14 +147,15 @@ private struct WebHost: UIViewRepresentable {
 
 struct WebScreen: View {
     let page: Page
-    @StateObject private var web: WebPage
-    init(page: Page) { self.page = page; _web = StateObject(wrappedValue: page.whole ? WebPage.desktop : WebPage()) }
+    @ObservedObject private var web = WebPage.shared
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var unsaved = false
+    private static let bar = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.125, green: 0.133, blue: 0.153, alpha: 1) : UIColor(red: 0.839, green: 0.882, blue: 0.984, alpha: 1) })
     var body: some View {
         NavigationStack {
             WebHost(view: web.view).ignoresSafeArea(.container, edges: .bottom)
+                .background { if web.tabs { Self.bar.ignoresSafeArea() } } // the bar of tabs goes on behind the clock
                 .overlay { if let p = web.problem { ContentUnavailableView { Label("This Cannot Be Shown", systemImage: "wifi.exclamationmark") } description: { Text(p) } actions: { Button("Try Again") { Task { await web.open(page) } } }.background() } }
                 .navigationTitle(page.title).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -139,11 +163,11 @@ struct WebScreen: View {
                         Button { if page.whole { dismiss(); return }; saving = true; Task { if await web.done() { dismiss() } else { unsaved = true }; saving = false } } label: { if saving { ProgressView() } else { Text("Done").bold() } }.disabled(saving)
                     }
                 }
+                .toolbar(web.tabs ? .hidden : .visible, for: .navigationBar)
                 .alert("The changes could not be saved", isPresented: $unsaved) { Button("Keep Editing", role: .cancel) {}; Button("Close Without Saving", role: .destructive) { dismiss() } }
         }
         .interactiveDismissDisabled()
         .sheet(isPresented: Binding(get: { web.got != nil }, set: { if !$0 { web.got = nil } })) { if let u = web.got { ShareSheet(items: [u]) } }
-        .task { if !page.whole { await web.open(page) } }
-        .onDisappear { if !page.whole { web.view.loadHTMLString("", baseURL: nil) } } // the whole desktop stays as it is
+        .task { web.leave = { dismiss() }; await web.show(page) }
     }
 }

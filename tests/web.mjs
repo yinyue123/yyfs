@@ -20,6 +20,7 @@ const tool = (n) => { if (!TR) return n; if (!fs.existsSync(f("tr"))) fs.cpSync(
 const procs = [];
 let passed = 0, failed = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ctx_tabs = async (ctx) => { const p = await ctx.newPage(); await p.setViewport({ width: 390, height: 760, isMobile: true, hasTouch: true }); await p.evaluateOnNewDocument(() => { window.told = []; window.webkit = { messageHandlers: { yyfs: { postMessage: (m) => window.told.push(m) } } }; }); return p; };
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(detail).slice(0, 1500)}`); };
 const until = async (what, fn, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { const v = await fn(); if (v) return v; } throw new Error("timed out waiting for " + what); };
 const soon = (fn, ms) => until("", fn, ms).catch(() => false);
@@ -271,6 +272,46 @@ async function main() {
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await page.reload();
     await page.waitForSelector(".is-phone", { timeout: 20000 }); await sleep(800); await shot("9-phone");
     check("works in the phone layout", !!(await page.$(".is-phone")));
+
+    // --- notes are files, which the phone app shows too
+    await page.setViewport({ width: 1360, height: 850 });
+    await page.evaluate(() => localStorage.setItem("yyfs-notes", JSON.stringify({ state: { notes: [{ id: "n77", at: 1700000000000, html: "<h2>From the browser</h2><p>kept &lt;safe&gt;</p>" }] }, version: 0 })));
+    fs.mkdirSync(D("Documents/Notes"), { recursive: true });
+    const phone = "Shopping\nmilk and **bread**\n\n- [ ] eggs\n- [x] tea\n  - [ ] green\n\n3. three\n4. four\n> said\n2*3*4 a_b_c <b>\n";
+    fs.writeFileSync(D("Documents/Notes/Note phone.md"), phone); own(disk);
+    await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 }); await dock("Notes");
+    const N = () => fs.readdirSync(D("Documents/Notes")), body = () => page.$eval(".note-body", (e) => e.innerText).catch(() => "");
+    check("shows a note written on the phone", await soon(async () => (await page.$$eval(".notes .li b", (l) => l.map((e) => e.innerText))).includes("Shopping"), 10000));
+    check("moves the notes of an older version to the NAS, once", await soon(() => N().filter((n) => fs.readFileSync(D("Documents/Notes/" + n), "utf8") === "## From the browser\nkept <safe>\n").length === 1, 10000) && N().length === 2, N());
+    await page.evaluate(() => [...document.querySelectorAll(".notes .li")].find((e) => e.innerText.includes("Shopping")).click()); await soon(async () => /green/.test(await body()));
+    await page.click(".note-body p"); await page.keyboard.press("End"); await page.keyboard.type(" list");
+    check("an edit goes to the file, and nothing else in it changes", await soon(() => text("Documents/Notes/Note phone.md") === phone.replace("Shopping", "Shopping list"), 10000), JSON.stringify(text("Documents/Notes/Note phone.md")));
+    await sleep(1500); fs.writeFileSync(D("Documents/Notes/Note phone.md"), "Shopping\nchanged on the phone\n"); own(disk);
+    check("shows what the phone changes meanwhile", await soon(async () => /changed on the phone/.test(await body()), 15000), await body()); await shot("8-notes");
+    await page.click('.notes [aria-label="New note"]'); await sleep(1200); await page.click(".note-body"); await page.keyboard.type("Second"); await page.keyboard.press("Enter"); await page.keyboard.type("line");
+    check("a new note is a file", await soon(() => N().some((n) => fs.readFileSync(D("Documents/Notes/" + n), "utf8") === "Second\nline\n"), 10000), N().map((n) => fs.readFileSync(D("Documents/Notes/" + n), "utf8")));
+    await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 }); await dock("Notes"); await sleep(2500); check("reloading moves nothing twice", N().length === 3, N());
+
+    // --- in the phone app: open apps are tabs
+    const tab = await ctx_tabs(page.browserContext());
+    await tab.goto(base + "/#in=tabs&app=code"); await tab.waitForSelector(".ptabs .ptab.on", { timeout: 20000 });
+    const names = () => tab.$$eval(".ptabs .ptab", (l) => l.map((e) => (e.classList.contains("on") ? "*" : "") + e.innerText.trim())), told = () => tab.evaluate("told.join()"), press = (l) => tab.click(`.ptabs [aria-label="${l}"]`);
+    const tabsAre = (...w) => soon(async () => (await names()).join() === w.join(), 6000);
+    check("the phone app starts with one tab", await tabsAre("*Code") && await told() === "tabs", [await names(), await told()]);
+    await press("New tab"); check("+ shows the desktop in a tab", await tabsAre("*Desktop", "Code"), await names());
+    await tab.click('.home-grid [aria-label="Settings"], .tray [aria-label="Settings"]'); check("an app opens in a tab of its own", await tabsAre("Desktop", "Code", "*Settings"), await names());
+    await tab.evaluate('yyfsOpen({ file: "/Documents/While away.txt" })'); check("the app opens a file in a tab", await tabsAre("Desktop", "Code", "Settings", "*While away.txt"), await names());
+    await sleep(700); if (shots) await tab.screenshot({ path: path.join(shots, "9-tabs.png") });
+    check("Home and + stay in view beside many tabs", await tab.evaluate(() => ["Home", "New tab"].every((l) => { const e = document.querySelector(`.ptabs [aria-label="${l}"]`), r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })));
+    await tab.evaluate(() => [...document.querySelectorAll(".ptab [role=tab]")].find((e) => e.innerText.includes("Code")).click()); check("switches", await tabsAre("Desktop", "*Code", "Settings", "While away.txt"), await names());
+    await sleep(500); if (shots) await tab.screenshot({ path: path.join(shots, "9-tabs-code.png") });
+    await press("Close Code"); check("closing one shows its neighbour", await tabsAre("Desktop", "*Settings", "While away.txt"), await names());
+    await press("Close Desktop"); await press("Home"); check("Home leaves the tabs open", await tabsAre("*Settings", "While away.txt") && await told() === "tabs,home", [await names(), await told()]);
+    await press("Close Settings"); await tabsAre("*While away.txt"); await press("Close While away.txt");
+    check("closing the last one goes back to the phone's own home screen", await soon(async () => await told() === "tabs,home,close", 6000), await told());
+    await tab.evaluate("yyfsOpen({})"); check("and the desktop opens again", await tabsAre("*Desktop"), await names());
+    await press("Close Desktop"); check("closing the desktop alone goes back too", await soon(async () => await told() === "tabs,home,close,close", 6000), await told());
+    await tab.close();
 
     // --- someone else in the family
     await page.setViewport({ width: 1360, height: 850 }); await page.reload(); await page.waitForSelector(".menubar", { timeout: 20000 });

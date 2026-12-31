@@ -201,9 +201,9 @@ struct DocumentsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button { Router.shared.page = Page(app: "word") } label: { Label("Word Document", systemImage: Kind.word.symbol) }
-                        Button { Router.shared.page = Page(app: "excel") } label: { Label("Excel Workbook", systemImage: Kind.excel.symbol) }
-                        Button { Router.shared.page = Page(app: "ppt") } label: { Label("PowerPoint Presentation", systemImage: Kind.ppt.symbol) }
+                        Button { Router.shared.page = Page(app: "word", fresh: true) } label: { Label("Word Document", systemImage: Kind.word.symbol) }
+                        Button { Router.shared.page = Page(app: "excel", fresh: true) } label: { Label("Excel Workbook", systemImage: Kind.excel.symbol) }
+                        Button { Router.shared.page = Page(app: "ppt", fresh: true) } label: { Label("PowerPoint Presentation", systemImage: Kind.ppt.symbol) }
                     } label: { Image(systemName: "plus") }.accessibilityLabel("New document")
                 }
             }

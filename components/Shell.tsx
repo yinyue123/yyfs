@@ -13,6 +13,7 @@ import { FloatingBall, HomeBar, HomeScreen, StatusBar, Switcher } from "./phone"
 import Setup from "./Setup";
 import SignIn from "./SignIn";
 import { RemoveDialog } from "./software";
+import { ask, Tabs } from "./Tabs";
 import { cx } from "./ui";
 import { WindowFrame } from "./window";
 
@@ -25,13 +26,22 @@ export default function Shell() {
   useEffect(() => { if (phase === "demo" || phase === "online") void initFs(); }, [phase]);
   useEffect(() => { if (remote && user) useSettings.getState().set({ user }); }, [remote, user]);
   // The phone app shows one document or movie in a page of its own: #file=/Documents/Plan.docx, or #app=word for a new one
-  const [only] = useState(() => { const q = new URLSearchParams(typeof location === "undefined" ? "" : location.hash.slice(1)), file = q.get("file") ?? "", app = APP_IDS.find((a) => a === q.get("app")); return file || app ? { file, app } : null; });
+  // In newer versions of it these are tabs of one page: #in=tabs, with the same words for the first tab
+  const [only] = useState(() => { const q = new URLSearchParams(typeof location === "undefined" ? "" : location.hash.slice(1)); if (q.get("in") === "tabs") return null; const file = q.get("file") ?? "", app = APP_IDS.find((a) => a === q.get("app")); return file || app ? { file, app } : null; });
   useEffect(() => {
     if (!only || !ready || !remote) return;
     if (only.app) useWM.getState().open(only.app); else if (useFs.getState().nodes[only.file]) openPath(only.file); else toast("This file is not there any more.");
     /** The app calls this before it closes the page. False: not saved. */
     Object.assign(window, { yyfsDone: async () => { for (const w of useWM.getState().wins) await useWM.getState().close(w.id); return !useWM.getState().wins.length; } });
   }, [only, ready, remote]);
+  const [tabs] = useState(() => typeof location !== "undefined" && new URLSearchParams(location.hash.slice(1)).get("in") === "tabs"), loaded = tabs && ready && phase !== "login" && phase !== "pair";
+  useEffect(() => {
+    if (!loaded) return;
+    const q = new URLSearchParams(location.hash.slice(1));
+    void ask({ file: q.get("file") ?? undefined, app: q.get("app") ?? undefined, fresh: q.has("fresh") });
+    Object.assign(window, { yyfsOpen: ask, yyfsDone: async () => { for (const w of useWM.getState().wins) await useWM.getState().close(w.id); return !useWM.getState().wins.length; } });
+    return () => { Object.assign(window, { yyfsOpen: undefined, yyfsDone: undefined }); };
+  }, [loaded]);
   /** The whole desktop inside the phone app, below its own title. */
   const [inside] = useState(() => typeof location !== "undefined" && new URLSearchParams(location.hash.slice(1)).get("in") === "app");
   // Keep state sensible when the layout flips between desktop and phone.
@@ -74,8 +84,8 @@ export default function Shell() {
       {m ? (
         <>
           {wm.view === "switcher" && <Switcher />}
-          {!only && !inside && <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />}
-          {!only && <><HomeBar /><FloatingBall /></>}
+          {tabs ? <Tabs /> : !only && !inside && <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />}
+          {!only && !tabs && <><HomeBar /><FloatingBall /></>}
         </>
       ) : (
         <><MenuBar />{wm.launchpad && <Launchpad />}<Dock /></>

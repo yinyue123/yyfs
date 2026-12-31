@@ -179,8 +179,16 @@ final class Tests: XCTestCase {
         sleep(2)
         shot("18 desktop")
         XCTAssert(there, app.debugDescription)
-        app.navigationBars.buttons["Done"].firstMatch.tap()
-        XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 10))
+        // Home keeps the tabs; another icon adds one; closing all of them leads back.
+        app.webViews.buttons["Home"].firstMatch.tap()
+        go("Terminal")
+        XCTAssert(app.webViews.buttons["Close Terminal"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        sleep(2)
+        shot("18b tabs")
+        app.webViews.buttons["Close Terminal"].firstMatch.tap()
+        sleep(1)
+        app.webViews.buttons["Close Desktop"].firstMatch.tap()
+        XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func see(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
@@ -265,7 +273,7 @@ final class Tests: XCTestCase {
         app.typeText("Phone ")
         sleep(1)
         shot("17 typed")
-        app.navigationBars.buttons["Done"].firstMatch.tap()
+        app.webViews.buttons["Close Letter.docx"].firstMatch.tap()
         XCTAssert(app.buttons["Letter.docx"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 }
