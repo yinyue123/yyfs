@@ -4,7 +4,7 @@
 #   make app TEAM=ABCDE12345 SIGN="Developer ID Application: ..."    signed for others
 #   make build/drive                               the extension as a test program, see tests/mac.mjs
 
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 SIGN  ?= -
 TEAM  ?=
 GROUP := $(if $(TEAM),$(TEAM).app.yyfs,group.app.yyfs)

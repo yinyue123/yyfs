@@ -61,6 +61,9 @@ LIB    := $(wildcard libyyfs/*.c)
 LINUX  := $(wildcard linux/*.c)
 FUSE_C := $(shell pkg-config --cflags fuse3 2>/dev/null)
 FUSE_L := $(shell pkg-config --libs fuse3 2>/dev/null)
+ifeq ($(STATIC_FUSE),1) # for packages: the library has another name on each system
+FUSE_L := -Wl,-Bstatic -lfuse3 -Wl,-Bdynamic -lpthread -ldl
+endif
 
 ifdef MAC
 all: $(B)/yyfs-cli app

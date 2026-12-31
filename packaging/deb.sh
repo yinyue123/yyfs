@@ -30,6 +30,6 @@ pack yyfs-hub "yyfs for the public server: web client, login, TURN" "$C" "" buil
     deploy/hub.ini:usr/share/doc/yyfs-hub/hub.ini deploy/yyfs-hub.service:usr/lib/systemd/system/yyfs-hub.service
 pack yyfsd "yyfs for the NAS: files, photos, movies, terminal" "$C" "ffmpeg, transmission-daemon" build/yyfsd:usr/bin/yyfsd \
     deploy/nas.ini:usr/share/doc/yyfsd/nas.ini deploy/yyfsd.service:usr/lib/systemd/system/yyfsd.service
-pack yyfs "The files on your NAS as a folder on this computer" "$C, fuse3, libfuse3-3" "" build/yyfs:usr/bin/yyfs build/yyfs-cli:usr/bin/yyfs-cli \
+pack yyfs "The files on your NAS as a folder on this computer" "$C, fuse3" "" build/yyfs:usr/bin/yyfs build/yyfs-cli:usr/bin/yyfs-cli \
     deploy/yyfs.service:usr/lib/systemd/user/yyfs.service
 ls -l $O

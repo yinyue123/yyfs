@@ -23,15 +23,25 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with: { name: web, path: out }
-      - run: make -j4 > /dev/null && make build/keep > /dev/null && build/keep && packaging/deb.sh "${GITHUB_REF_NAME#v}"
-      - name: Try them
-        run: |
-          apt-get install -y -q ./build/packages/*.deb --no-install-recommends > /dev/null
-          for p in yyfs yyfsd yyfs-hub yyfs-cli; do ldd "$(command -v $p)" | grep "not found" && exit 1; done
-          printf '[server]\nhost = localhost\nstate_dir = /tmp/hub\n' > /tmp/hub.ini
-          echo "a long password" | yyfs-hub -c /tmp/hub.ini adduser anna | grep -q otpauth
+      - run: make -j4 STATIC_FUSE=1 > /dev/null && make build/keep > /dev/null && build/keep && packaging/deb.sh "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v5
         with: { name: "deb-${{ matrix.runner }}", path: build/packages, retention-days: 1 }
+
+  try: # each package installs and starts on each system it is for
+    needs: deb
+    strategy: { matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm], system: ["debian:12", "debian:13", "ubuntu:24.04"] } }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.system }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { name: "deb-${{ matrix.runner }}", path: p }
+      - run: |
+          apt-get update -q > /dev/null; apt-get install -y -q --no-install-recommends ./p/*.deb > /dev/null
+          for p in yyfs yyfsd yyfs-hub yyfs-cli; do echo $p; if ldd "$(command -v $p)" | grep "not found"; then exit 1; fi; done
+          u=$(yyfs 2>&1 || true); [[ "$u" == "usage: yyfs"* ]]; u=$(yyfsd -h 2>&1 || true); [[ "$u" == "usage: yyfsd"* ]]
+          printf '[server]\nhost = localhost\nstate_dir = /tmp/hub\n' > /tmp/hub.ini
+          echo "a long password" | yyfs-hub -c /tmp/hub.ini adduser anna | grep -q otpauth
+        shell: bash
 
   mac:
     runs-on: macos-15
@@ -43,7 +53,7 @@ jobs:
         with: { name: mac, path: p, retention-days: 1 }
 
   release:
-    needs: [deb, mac]
+    needs: [try, mac]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:
