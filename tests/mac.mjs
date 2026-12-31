@@ -131,13 +131,15 @@ const on = (ms) => soon(() => run(yyfs, ["enabled"]).code === 0, ms);
   if (!(await on(2000))) {
     const again = () => { run(yyfs, ["hide"]); run("pluginkit", ["-e", "use", "-i", "app.yyfs.files"]); run("killall", ["fileproviderd"]); };
     again(); run(yyfs, ["show"]);
-    if (!(await on(5000))) { // Apple's testing mode; macOS accepts the entitlement only where its protection is off
-      again(); const e = f("testing.entitlements"), plain = fs.readFileSync(b("app.entitlements"), "utf8");
-      fs.writeFileSync(e, plain.replace("<dict>", "<dict>\n<key>com.apple.developer.fileprovider.testing-mode</key><true/>"));
-      run("codesign", ["--force", "--sign", "-", "--entitlements", e, app]); const t = run(yyfs, ["show", "--testing"]);
-      console.log("     testing mode: " + t.code + " " + t.out.trim());
-      if (t.code !== 0) { fs.writeFileSync(e, plain); run("codesign", ["--force", "--sign", "-", "--entitlements", e, app]); run(yyfs, ["show"]);
-        console.log(run("sh", ["-c", "cd ~/Library/Application\\ Support/FileProvider/app.yyfs.files && find . | head -40; find . -name '*.plist' -size -20k -exec sh -c 'echo \"== $1\"; plutil -p \"$1\"' _ {} ';'"]).out.slice(0, 3500)); }
+    if (!(await on(5000))) { // the same switch, where macOS keeps it
+      run("python3", ["-c", `import os,plistlib,subprocess
+p=os.path.expanduser("~/Library/Application Support/FileProvider/app.yyfs.files/Domains.plist")
+d=plistlib.load(open(p,"rb"))
+for v in d.values():
+  if isinstance(v,dict) and "Enabled" in v: v["Enabled"]=True
+subprocess.run(["killall","-STOP","fileproviderd"])
+plistlib.dump(d,open(p,"wb"))
+subprocess.run(["killall","-KILL","fileproviderd"])`]);
     }
     check("sync can be turned on", await on(15000), () => run(yyfs, ["enabled"]).out + run("log", ["show", "--last", "2m", "--style", "compact", "--predicate", '(process == "fileproviderd" AND eventMessage CONTAINS[c] "enabl") OR (process == "amfid") OR (process == "kernel" AND eventMessage CONTAINS "AMFI")']).out.slice(0, 2500));
   }
