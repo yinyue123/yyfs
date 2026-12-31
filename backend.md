@@ -6,7 +6,7 @@
 - **`libyyfs`**, a C library in the five native clients: WebRTC, protocol, cache, sync. Only the UI is written per platform.
 
 ## Connection
-- The NAS pairs with the hub by one-time code and each client logs in to it. Login needs a password and a second factor (authenticator app code). ICE then tries LAN, then hole punching, then TURN.
+- The NAS pairs with the hub by one-time code and each client logs in to it. Login needs a password, and an authenticator app code for users who turned that on (`yyfs-hub twostep NAME on`). ICE then tries LAN, then hole punching, then TURN.
 - You can add many TURN servers, pick one or leave it on automatic, and switch while connected (ICE restart).
 - Copied from RemoDroid: `rtc/`, `common/`, `third_party/`, and the login, signaling and TURN parts of `server/`.
 - That code needs changes: it serves one session at a time, can only make offers, uses only the first TURN server, and has no ICE restart.
@@ -68,7 +68,7 @@
 - Terminal: a real shell as the user yyfsd runs as, root too. It keeps running if the connection drops.
 
 ## People
-- The owner paired the NAS. They invite others in Settings > Users: a link that works once, for 7 days. The person opens it, chooses a password and adds the key to an authenticator app.
+- The owner paired the NAS. They invite others in Settings > Users: a link that works once, for 7 days. The person opens it, and chooses a password.
 - Everyone has their own Documents, Photos and so on in `<root>/<user>/`, and all see one Family folder, `<root>/.family/`. The hub decides who may connect; the NAS keeps the folders apart.
 - Only the owner gets the terminal, since a shell runs as the user of `yyfsd` and can read everyone's files. This separation is made by `yyfsd`, not by encryption or Linux users.
 

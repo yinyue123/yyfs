@@ -3,18 +3,21 @@ import { ArrowRight, HardDrive, KeyRound, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { join, login, logout, useNas } from "@/lib/nas";
 import { useSettings } from "@/lib/store";
-import { Btn, cx } from "./ui";
+import { Btn, cx, PasswordField } from "./ui";
 
 /** Shown until the files are there: sign in, add the NAS, or wait for it. */
 export default function SignIn({ phone }: { phone: boolean }) {
   const { phase, nas } = useNas(), wallpaper = useSettings((s) => s.wallpaper);
-  const [user, setUser] = useState(""), [pass, setPass] = useState(""), [code, setCode] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [user, setUser] = useState(""), [pass, setPass] = useState(""), [code, setCode] = useState(""), [asked, setAsked] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const submit = async () => {
-    if (!user || !pass || code.length !== 6) return setErr("Fill in all three fields. The code has 6 digits.");
+    if (!user || !pass) return setErr("Fill in your user name and password.");
+    if (asked && code.length !== 6) return setErr("The code has 6 digits.");
     setBusy(true); setErr("");
     const e = await login(user.trim(), pass, code);
-    setBusy(false); setPass(""); setCode("");
-    if (e) setErr(e);
+    setBusy(false); setCode("");
+    if (e?.code) return setAsked(true); // the password is right; this account has two-step login
+    if (!asked || !e) setPass("");
+    if (e) setErr(e.error); else setAsked(false);
   };
   const [joining, setJoining] = useState(() => /^#join=([0-9a-f]{32})$/.exec(location.hash)?.[1] ?? "");
   const leave = () => { history.replaceState(null, "", location.pathname); setJoining(""); };
@@ -26,17 +29,17 @@ export default function SignIn({ phone }: { phone: boolean }) {
         <div className="su-body">
           <span className="su-ico" style={{ background: phase === "pair" ? "#6b6ff0" : "#0a7aff" }}>{phase === "pair" ? <HardDrive size={32} color="#fff" strokeWidth={1.8} /> : <Server size={32} color="#fff" strokeWidth={1.8} />}</span>
           {phase === "login" ? <>
-            <h1>Sign in</h1><p className="su-sub">Use your password and the code from your authenticator app.</p>
+            <h1>{asked ? "One more step" : "Sign in"}</h1><p className="su-sub">{asked ? "Enter the code from your authenticator app." : "Use your user name and password."}</p>
             <div className="su-main">
-              <label className="su-lab">User name<input className="field" autoFocus value={user} autoCapitalize="off" autoComplete="username" spellCheck={false} onChange={(e) => setUser(e.target.value)} /></label>
-              <label className="su-lab">Password<input className="field" type="password" value={pass} autoComplete="current-password" onChange={(e) => setPass(e.target.value)} /></label>
-              <label className="su-lab">Code<input className="field" value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>
+              {!asked ? <><label className="su-lab">User name<input className="field" autoFocus value={user} autoCapitalize="off" autoComplete="username" spellCheck={false} onChange={(e) => setUser(e.target.value)} /></label>
+              <PasswordField label="Password" value={pass} autoComplete="current-password" onChange={(e) => setPass(e.target.value)} /></> :
+              <label className="su-lab">Code<input className="field" autoFocus value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>}
             </div></> : phase === "pair" ? <Pair /> : phase === "offline" ? <>
             <h1>{nas || "Your NAS"} is offline</h1><p className="su-sub">Check that it is switched on and connected to the internet. This page continues by itself.</p></> : <>
             <h1>Connecting</h1><p className="su-sub" role="status">Looking for the best way to {nas || "your NAS"}…</p><span className="spin signin-spin" /></>}
         </div>
         {err && <p className="su-err" role="alert">{err}</p>}
-        <div className="su-foot">{phase === "login" ? <Btn primary type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in"}<ArrowRight size={15} className="inline ml-1" /></Btn> : <Btn onClick={() => void logout()}>Sign out</Btn>}</div>
+        <div className="su-foot">{phase === "login" && asked && <Btn onClick={() => { setAsked(false); setPass(""); setCode(""); setErr(""); }}>Back</Btn>}{phase === "login" ? <Btn primary type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in"}<ArrowRight size={15} className="inline ml-1" /></Btn> : <Btn onClick={() => void logout()}>Sign out</Btn>}</div>
       </form>
     </div>
   );
@@ -54,20 +57,18 @@ function Pair() {
   return <><h1>Add your NAS</h1><p className="su-sub">Run this on the NAS. This page continues when it is connected.</p>
     <div className="su-main"><code className="signin-cmd">{code ? `yyfsd pair ${location.origin} ${code}` : err || "…"}</code><p className="su-note">Then start or restart yyfsd. The command works once, for 10 minutes.</p><p className="su-note">Using someone else’s NAS? Ask its owner to add you. This page then continues by itself.</p></div></>;
 }
-/** Opened from an invitation link: choose a password, add the key to an authenticator app. */
+/** Opened from an invitation link: choose a password. */
 function Join({ code, phone, wallpaper, done }: { code: string; phone: boolean; wallpaper: string; done: () => void }) {
-  const [who, setWho] = useState<{ user?: string; secret?: string; error?: string }>({}), [pass, setPass] = useState(""), [again, setAgain] = useState(""), [totp, setTotp] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const [who, setWho] = useState<{ user?: string; error?: string }>({}), [pass, setPass] = useState(""), [again, setAgain] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => { void join(code).then(setWho); }, [code]);
   const submit = async () => {
     if (pass.length < 6) return setErr("Use at least 6 characters for the password.");
     if (pass !== again) return setErr("The two passwords are different.");
-    if (totp.length !== 6) return setErr("Enter the 6 digits the authenticator app shows.");
     setBusy(true); setErr("");
-    const r = await join(code, pass, totp);
+    const r = await join(code, pass);
     setBusy(false);
-    if (r.error) { setErr(r.error); setTotp(""); } else done();
+    if (r.error) setErr(r.error); else done();
   };
-  const uri = `otpauth://totp/yyfs:${who.user}?secret=${who.secret}&issuer=yyfs`;
   return (
     <div className={cx("setup", phone && "phone")} role="dialog" aria-modal="true" aria-label="Join">
       <div className="su-wall" style={{ backgroundImage: `url(/wallpapers/${wallpaper}.jpg)` }} />
@@ -75,16 +76,11 @@ function Join({ code, phone, wallpaper, done }: { code: string; phone: boolean; 
         <div className="su-body">
           <span className="su-ico" style={{ background: "#34a853" }}><KeyRound size={32} color="#fff" strokeWidth={1.8} /></span>
           {who.error ? <><h1>This link does not work</h1><p className="su-sub">{who.error}</p></> : !who.user ? <span className="spin signin-spin" /> : <>
-            <h1>Welcome, {who.user}</h1><p className="su-sub">Two steps, only this once.</p>
+            <h1>Welcome, {who.user}</h1><p className="su-sub">Choose a password.</p>
             <div className="su-main">
-              <h2 className="join-h">1. Choose a password</h2>
               <input type="text" className="sr-only" readOnly tabIndex={-1} aria-hidden autoComplete="username" value={who.user} />
-              <label className="su-lab">Password<input className="field" type="password" value={pass} autoComplete="new-password" onChange={(e) => setPass(e.target.value)} /></label>
-              <label className="su-lab">Password again<input className="field" type="password" value={again} autoComplete="new-password" onChange={(e) => setAgain(e.target.value)} /></label>
-              <h2 className="join-h">2. Add yyfs to an authenticator app</h2>
-              <p className="su-note">Google Authenticator, Microsoft Authenticator or Apple Passwords. On a phone, <a href={uri}>open the app with this link</a>. Otherwise type in this key:</p>
-              <code className="signin-cmd">{who.secret?.match(/.{4}/g)?.join(" ")}</code>
-              <label className="su-lab">Code from the app<input className="field" value={totp} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} /></label>
+              <PasswordField label="Password" value={pass} autoComplete="new-password" onChange={(e) => setPass(e.target.value)} />
+              <PasswordField label="Password again" value={again} autoComplete="new-password" onChange={(e) => setAgain(e.target.value)} />
             </div></>}
         </div>
         {err && <p className="su-err" role="alert">{err}</p>}

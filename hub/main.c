@@ -48,8 +48,8 @@ static int load_config(void)
     snprintf(S.state_dir, sizeof S.state_dir, "%s", rd_conf_get(c, "server", "state_dir", "/var/lib/yyfs-hub"));
     set_str(&S.host, rd_conf_get(c, "server", "host", ""));
     S.session_days = RD_MAX(1, (int)rd_conf_int(c, "auth", "session_days", 30));
-    S.max_failed = RD_MAX(1, (int)rd_conf_int(c, "auth", "max_failed_logins", 5));
-    S.lockout_sec = (int)rd_conf_int(c, "auth", "lockout_seconds", 900);
+    S.max_failed = RD_MAX(1, (int)rd_conf_int(c, "auth", "max_failed_logins", 10));
+    S.lockout_sec = (int)rd_conf_int(c, "auth", "lockout_seconds", 60);
     S.ping_s = RD_MAX(1, (int)rd_conf_int(c, "keepalive", "ping_seconds", 20));
     S.timeout_s = (int)rd_conf_int(c, "keepalive", "timeout_seconds", 60);
     set_str(&S.web_root, rd_conf_get(c, "http", "web_root", "/usr/share/yyfs-hub/web"));
@@ -124,10 +124,12 @@ static int read_password(char *buf, size_t cap)
     return 0;
 }
 
+#define RELOAD "If the hub is running, reload it: sudo systemctl reload yyfs-hub\n"
+
 /* Accounts are only made here, by someone with a shell on the hub. */
 static int add_user(const char *name)
 {
-    char pw[256], secret[33];
+    char pw[256];
     if (!auth_name_ok(name)) {
         fprintf(stderr, "a user name has up to 40 letters, digits, dots, dashes and underscores\n");
         return 2;
@@ -138,17 +140,38 @@ static int add_user(const char *name)
     }
     char *hash = auth_hash_password(pw);
     memset(pw, 0, sizeof pw);
-    totp_new_secret(secret);
-    /* the secret first: a user without one cannot log in */
-    if (!hash || rd_conf_write(S.conf_path, "totp", name, secret) < 0 || rd_conf_write(S.conf_path, "users", name, hash) < 0) {
+    if (!hash || rd_conf_write(S.conf_path, "users", name, hash) < 0) {
         fprintf(stderr, "cannot write %s\n", S.conf_path);
         free(hash);
         return 1;
     }
     free(hash);
-    printf("Added %s. Enter this key in your authenticator app (it is not shown again):\n\n  %s\n\n"
-           "or open it as a link:\n\n  otpauth://totp/yyfs:%s?secret=%s&issuer=yyfs\n\n"
-           "If the hub is running, reload it: kill -HUP $(pidof yyfs-hub)\n", name, secret, name, secret);
+    printf("Saved %s. " RELOAD, name);
+    return 0;
+}
+
+/* Off unless someone turns it on. */
+static int two_step(const char *name, const char *what)
+{
+    char secret[33];
+    int on = !strcmp(what, "on");
+    if (!on && strcmp(what, "off")) {
+        fprintf(stderr, "say on or off\n");
+        return 2;
+    }
+    if (!rd_conf_get(S.conf, "users", name, NULL)) {
+        fprintf(stderr, "there is no user %s\n", name);
+        return 1;
+    }
+    totp_new_secret(secret);
+    if (rd_conf_write(S.conf_path, "totp", name, on ? secret : NULL) < 0) {
+        fprintf(stderr, "cannot write %s\n", S.conf_path);
+        return 1;
+    }
+    if (on)
+        printf("Enter this key in your authenticator app (it is not shown again):\n\n  %s\n\n"
+               "or open it as a link:\n\n  otpauth://totp/yyfs:%s?secret=%s&issuer=yyfs\n\n", secret, name, secret);
+    printf("%s now logs in with the password%s. " RELOAD, name, on ? " and a code" : " only");
     return 0;
 }
 
@@ -156,7 +179,8 @@ static void usage(void)
 {
     fprintf(stderr, "usage: yyfs-hub [-c hub.ini] [-v]             run the hub\n"
                     "       yyfs-hub [-c hub.ini] -t              check the configuration\n"
-                    "       yyfs-hub [-c hub.ini] adduser NAME    add a user, or give one a new password and key\n");
+                    "       yyfs-hub [-c hub.ini] adduser NAME    add a user, or give one a new password\n"
+                    "       yyfs-hub [-c hub.ini] twostep NAME on|off   also ask for a code from an authenticator app (default: off)\n");
 }
 
 int main(int argc, char **argv)
@@ -177,6 +201,8 @@ int main(int argc, char **argv)
         return 1;
     if (optind + 1 < argc && !strcmp(argv[optind], "adduser"))
         return add_user(argv[optind + 1]);
+    if (optind + 2 < argc && !strcmp(argv[optind], "twostep"))
+        return two_step(argv[optind + 1], argv[optind + 2]);
     if (optind < argc) {
         usage();
         return 2;

@@ -1,4 +1,4 @@
-/* Logins: password and authenticator code, session cookies, the per-IP lockout.
+/* Logins: password, and an authenticator code for those who turned that on (yyfs-hub twostep), session cookies, the per-IP lockout.
  * NAS connections use Basic auth with the secret they got when pairing. */
 #include <fcntl.h>
 #include <stdio.h>
@@ -260,23 +260,30 @@ void auth_log_in(conn_t *c, const char *name)
     LOGI("%s logged in from %s", name, c->ip);
 }
 
-/* POST /login {"user", "password", "code"} */
+/* POST /login {"user", "password", "code"}. The code only with two-step login; without it the answer is "code_needed". */
 void auth_login_request(conn_t *c, const http_req_t *r)
 {
     cJSON *j = cJSON_ParseWithLength((const char *)r->body, r->body_len);
     const char *name = msg_str(j, "user", ""), *pass = msg_str(j, "password", ""), *code = msg_str(j, "code", "");
     if (auth_locked(c)) {
-        http_error(c, 429, "rate_limited", "too many failed logins, try again later");
+        char m[100];
+        fail_t *f = fail_entry(c->ip, 0);
+        snprintf(m, sizeof m, "Too many wrong logins. Try again in %d seconds.", (int)((f->until_ms - rd_now_ms()) / 1000) + 1);
+        http_error(c, 429, "rate_limited", m);
     } else if (!auth_name_ok(name) || !*pass || strlen(pass) > 200) {
-        http_error(c, 400, "bad_request", "user, password and code required");
+        http_error(c, 400, "bad_request", "user and password required");
     } else {
         int ok = check_password(rd_conf_get(S.conf, "users", name, NULL), pass);
-        ok = ok && totp_check(name, rd_conf_get(S.conf, "totp", name, ""), code);
-        if (!ok) {
+        const char *secret = rd_conf_get(S.conf, "totp", name, "");
+        int ask = ok && *secret && !*code;
+        ok = ok && (!*secret || totp_check(name, secret, code));
+        if (ask) {
+            http_error(c, 401, "code_needed", "Enter the code from your authenticator app.");
+        } else if (!ok) {
             LOGW("failed login from %s", c->ip);
             auth_fail(c);
-            /* one answer for all three, so a guesser does not learn which was right */
-            http_error(c, 401, "unauthorized", "wrong user name, password or code");
+            /* one answer for all, so a guesser does not learn which was right */
+            http_error(c, 401, "unauthorized", *code ? "wrong user name, password or code" : "wrong user name or password");
         } else {
             auth_log_in(c, name);
         }

@@ -1,6 +1,6 @@
 "use client";
-import { ChevronLeft, FolderOpen, Search, X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { ChevronLeft, Eye, EyeOff, FolderOpen, Search, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { baseName, fmtDate, kindOf, useFs, visible, type Kind } from "@/lib/fs";
 import { useWin } from "@/lib/store";
 import { FileIcon } from "./icons";
@@ -13,6 +13,16 @@ export function TB({ label, active, children, ...p }: { label: string; active?: 
 }
 export function Btn({ primary, danger, className, ...p }: { primary?: boolean; danger?: boolean } & React.ComponentProps<"button">) {
   return <button type="button" className={cx("btn", primary && "primary", danger && "danger", className)} {...p} />;
+}
+/** A labelled password field with an eye to show what was typed. */
+export function PasswordField({ label, ...p }: { label: string } & Omit<React.ComponentProps<"input">, "type" | "id">) {
+  const id = useId(), [seen, setSeen] = useState(false), what = seen ? "Hide password" : "Show password";
+  return (
+    <div className="su-lab"><label htmlFor={id}>{label}</label>
+      <span className="pwf"><input {...p} id={id} className="field" type={seen ? "text" : "password"} autoCapitalize="off" spellCheck={false} />
+        <button type="button" aria-label={what} title={what} onClick={() => setSeen(!seen)}>{seen ? <EyeOff size={17} /> : <Eye size={17} />}</button></span>
+    </div>
+  );
 }
 export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="switch" onClick={() => onChange(!on)}><i /></button>;

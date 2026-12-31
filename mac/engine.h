@@ -9,7 +9,7 @@ void engine_stop(void); /* for good: after this only the end of the process */
 int  engine_ready(int ms); /* 1: there is a list of files */
 /* "anna@hub.example.com", for names of folders and domains. -1: not logged in. */
 int  engine_who(const char *dir, char *out, int cap);
-/* Logs in and writes client.ini. 0, or -1 and why. */
+/* Logs in and writes client.ini. 0; 1: the account also wants a code; or -1. Why is in why. */
 int  engine_login(const char *dir, const char *hub, const char *user, const char *pass, const char *code, const char *ca, char *why, int cap);
 void engine_logout(const char *dir);
 

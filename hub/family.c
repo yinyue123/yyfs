@@ -3,11 +3,11 @@
  *   owner   POST   /api/v1/nas/home/members {user}  -> {code, expires_in}, or {added: true} if the account exists
  *           DELETE /api/v1/nas/home/members/mom        also takes back an open invitation
  *   guest   opens  https://hub.example.com/#join=CODE
- *           POST   /api/v1/join {code}                 -> {user, secret}   (for the authenticator app)
- *           POST   /api/v1/join {code, password, totp} -> logged in; the invitation is used up
+ *           POST   /api/v1/join {code}            -> {user}
+ *           POST   /api/v1/join {code, password}  -> logged in; the invitation is used up
  *
  * hub.ini: [device_members] home = mom dad
- *          [invites] <hash of the code> = mom|home|<expires, ms>|<authenticator secret> */
+ *          [invites] <hash of the code> = mom|home|<expires, ms> */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +19,7 @@
 #define MAX_MEMBERS 20
 
 typedef struct {
-    char key[33], user[64], device[64], secret[40];
+    char key[33], user[64], device[64];
     unsigned long long expires;
 } invite_t;
 
@@ -27,7 +27,7 @@ static int parse(const char *key, const char *val, invite_t *v)
 {
     memset(v, 0, sizeof *v);
     snprintf(v->key, sizeof v->key, "%s", key);
-    return sscanf(val, "%63[^|]|%63[^|]|%llu|%39s", v->user, v->device, &v->expires, v->secret) == 4 && v->expires > rd_now_ms();
+    return sscanf(val, "%63[^|]|%63[^|]|%llu", v->user, v->device, &v->expires) == 3 && v->expires > rd_now_ms();
 }
 
 static void code_key(const char *code, char key[33])
@@ -166,12 +166,11 @@ int family_api(conn_t *c, const http_req_t *r, const char *user)
         LOGI("%s added %s to NAS %s", user, who, d->id);
     } else {
         uint8_t rnd[16];
-        char code[33], key[33], secret[33], val[240];
+        char code[33], key[33], val[240];
         rd_random(rnd, sizeof rnd);
         rd_hex(rnd, sizeof rnd, code);
         code_key(code, key);
-        totp_new_secret(secret);
-        snprintf(val, sizeof val, "%s|%s|%llu|%s", who, d->id, (unsigned long long)(rd_now_ms() + INVITE_MS), secret);
+        snprintf(val, sizeof val, "%s|%s|%llu", who, d->id, (unsigned long long)(rd_now_ms() + INVITE_MS));
         if (hub_conf_set("invites", key, val) < 0) {
             cJSON_Delete(b);
             http_error(c, 500, "io_error", "could not write the configuration file");
@@ -205,17 +204,12 @@ void family_join(conn_t *c, const http_req_t *r)
     } else if (!pass) {
         cJSON *b = cJSON_CreateObject();
         cJSON_AddStringToObject(b, "user", v.user);
-        cJSON_AddStringToObject(b, "secret", v.secret);
         http_json(c, 200, b, NULL);
     } else if (strlen(pass) < 6 || strlen(pass) > 200) {
         http_error(c, 400, "bad_request", "The password needs at least 6 characters.");
-    } else if (!totp_check(v.user, v.secret, msg_str(in, "totp", ""))) {
-        auth_fail(c);
-        http_error(c, 401, "unauthorized", "This code is not right. Wait for the next one and try again.");
     } else {
         char *hash = auth_hash_password(pass);
-        /* the secret first: a user without one cannot log in */
-        if (!hash || hub_conf_set("totp", v.user, v.secret) < 0 || hub_conf_set("users", v.user, hash) < 0 || set_member(d->id, v.user, 1) < 0) {
+        if (!hash || hub_conf_set("users", v.user, hash) < 0 || set_member(d->id, v.user, 1) < 0) {
             http_error(c, 500, "io_error", "The account could not be saved.");
         } else {
             drop_invites(d->id, v.user);

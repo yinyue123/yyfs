@@ -66,7 +66,7 @@ async function raw(script) {
 
 async function main() {
   fs.writeFileSync(f("hub.ini"), `[server]\nhost = localhost\nstate_dir = ${f("hub")}\n[http]\nlisten = 127.0.0.1:18090\nweb_root = ${path.join(root, "out")}\n[turn]\nlisten = 0.0.0.0:13490\npublic_ip = 127.0.0.1\nallow_private_peers = yes\n`);
-  const add = spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n", encoding: "utf8" }), secret = /^ {2}([A-Z2-7]{32})$/m.exec(add.stdout)[1];
+  const add = spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n", encoding: "utf8" }), secret = /^ {2}([A-Z2-7]{32})$/m.exec(spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "twostep", "anna", "on"], { encoding: "utf8" }).stdout)[1];
   fs.mkdirSync(f("nas")); fs.mkdirSync(f("files"));
   fs.writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[files]\nroot = ${f("files")}\n[terminal]\nshell = /bin/bash\n${bt ? `[bt]\nprogram = ${tool("transmission-daemon")}\nport = 51718\n` : ""}${process.env.FFMPEG ? `[media]\nffmpeg = ${f("ffmpeg")}\n` : ""}`);
   const disk = f("files/anna"), D = (p) => path.join(disk, p), has = (p) => fs.existsSync(D(p)), text = (p) => (has(p) ? fs.readFileSync(D(p), "utf8") : null);
@@ -89,10 +89,15 @@ async function main() {
     check("asks to sign in", await see("Sign in"));
     await shot("1-signin");
     const inputs = await page.$$(".signin input");
-    for (const [i, v] of [[0, "anna"], [1, "a wrong password"], [2, "123456"]]) await inputs[i].type(v);
+    check("asks only for name and password", inputs.length === 2);
+    for (const [i, v] of [[0, "anna"], [1, "a wrong password"]]) await inputs[i].type(v);
     await page.keyboard.press("Enter");
     check("says when the login is wrong", await page.waitForSelector(".su-err", { timeout: 5000 }).then(() => true, () => false));
-    await inputs[1].type("a long password"); await inputs[2].type(totp(secret));
+    await (await page.$('[autocomplete="current-password"]')).type("a long password");
+    await click('[aria-label="Show password"]'); check("the eye shows the password", await page.$eval('[autocomplete="current-password"]', (e) => e.type === "text" && e.value === "a long password")); await shot("1-eye");
+    await page.focus('[autocomplete="current-password"]'); await page.keyboard.press("Enter");
+    const codeField = await page.waitForSelector('[autocomplete="one-time-code"]', { timeout: 5000 }).catch(() => null); check("then asks for the code, in a step of its own", codeField && (await page.$$(".signin input")).length === 1); await shot("1-code");
+    await codeField.type(totp(secret));
     await page.keyboard.press("Enter");
     const cmd = await until("the pairing command", () => page.$eval(".signin-cmd", (e) => (e.textContent.startsWith("yyfsd") ? e.textContent : ""), ).catch(() => ""));
     await shot("2-pair");
@@ -275,12 +280,12 @@ async function main() {
     const theirs = await browser.createBrowserContext(), mom = await theirs.newPage(); mom.on("pageerror", (e) => errors.push("mom: " + e));
     const mshot = async (n) => { if (shots) await mom.screenshot({ path: path.join(shots, n + ".png") }); };
     await mom.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
-    await mom.goto(link); await mom.waitForSelector(".signin code", { timeout: 10000 });
-    const key = (await mom.$eval(".signin code", (e) => e.textContent)).replace(/ /g, ""), fields = await mom.$$(".signin input.field");
-    await fields[0].type("short"); await fields[1].type("short"); await fields[2].type("000000"); await mom.keyboard.press("Enter");
+    await mom.goto(link); await mom.waitForSelector(".signin input.field", { timeout: 10000 });
+    const fields = await mom.$$(".signin input.field");
+    await fields[0].type("short"); await fields[1].type("short"); await mom.keyboard.press("Enter");
     check("asks for a longer password", await mom.waitForSelector(".su-err", { timeout: 5000 }).then(() => true, () => false));
     await fields[0].type(" but now longer"); await fields[1].type(" but now longer");
-    await fields[2].click({ count: 3 }); await fields[2].type(totp(key)); await mshot("11-join");
+    await mshot("11-join");
     await mom.keyboard.press("Enter");
     check("joins with the link, on a phone", await mom.waitForSelector(".is-phone .home-grid", { timeout: 20000 }).then(() => true, () => false), hub.log.slice(-800));
     await sleep(1500); await mshot("12-mom");

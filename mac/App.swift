@@ -8,6 +8,8 @@ final class Model: ObservableObject {
     @Published var status: Status?
     @Published var error = ""
     @Published var busy = false
+    /// Only for accounts with two-step login: the hub asks for it.
+    @Published var needCode = false
     /// macOS asks people to turn on a new extension in System Settings.
     @Published var off = false
     @Published var atLogin = SMAppService.mainApp.status == .enabled
@@ -32,12 +34,15 @@ final class Model: ObservableObject {
         busy = true
         error = ""
         defer { busy = false }
-        let why = await Task.detached { () -> String? in
+        let (r, why) = await Task.detached { () -> (Int32, String) in
             var b = [CChar](repeating: 0, count: 300)
             try? FileManager.default.createDirectory(atPath: Shared.dir, withIntermediateDirectories: true)
-            return engine_login(Shared.dir, hub, user, password, code, nil, &b, Int32(b.count)) == 0 ? nil : String(cString: b)
+            let r = engine_login(Shared.dir, hub, user, password, code, nil, &b, Int32(b.count))
+            return (r, String(cString: b))
         }.value
-        if let why { error = why; return false }
+        if r == 1 && !needCode { needCode = true; return false } // no mistake: the next step
+        if r != 0 { error = why; return false }
+        needCode = false
         who = Shared.who
         await run { try await Domain.show(); try await Domain.link() }
         return error.isEmpty
@@ -85,22 +90,38 @@ struct Login: View {
     @AppStorage("user") private var user = ""
     @State private var password = ""
     @State private var code = ""
+    @State private var visible = false
 
     var body: some View {
         Form {
-            TextField("Address", text: $hub, prompt: Text("hub.example.com"))
-            TextField("Name", text: $user)
-            SecureField("Password", text: $password)
-            TextField("Code", text: $code, prompt: Text("from your authenticator app"))
+            if model.needCode { // the second step, only for accounts with two-step login
+                Text("Enter the code from your authenticator app.")
+                TextField("Code", text: $code, prompt: Text("6 digits"))
+            } else {
+                TextField("Address", text: $hub, prompt: Text("hub.example.com"))
+                TextField("Name", text: $user)
+                LabeledContent("Password") {
+                    HStack {
+                        Group { if visible { TextField("Password", text: $password) } else { SecureField("Password", text: $password) } }.labelsHidden()
+                        Button { visible.toggle() } label: { Image(systemName: visible ? "eye.slash" : "eye") }
+                            .buttonStyle(.borderless)
+                            .help(visible ? "Hide password" : "Show password")
+                            .accessibilityLabel(visible ? "Hide password" : "Show password")
+                    }
+                }
+            }
             if !model.error.isEmpty { Text(model.error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
+                if model.needCode { Button("Back") { model.needCode = false; model.error = ""; code = "" } }
                 Spacer()
                 if model.busy { ProgressView().controlSize(.small) }
                 Button("Log In") {
-                    Task { if await model.login(hub: hub, user: user, password: password, code: code.filter(\.isNumber)) { password = ""; code = ""; dismiss() } }
+                    Task { let done = await model.login(hub: hub, user: user, password: password, code: model.needCode ? code.filter(\.isNumber) : "")
+                        code = ""
+                        if done { password = ""; visible = false; dismiss() } }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.busy || hub.isEmpty || user.isEmpty || password.isEmpty || code.isEmpty)
+                .disabled(model.busy || hub.isEmpty || user.isEmpty || password.isEmpty || model.needCode && code.isEmpty)
             }
         }
         .padding(20)

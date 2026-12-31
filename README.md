@@ -52,7 +52,7 @@ Written in C. The plan is in [backend.md](backend.md). Working so far: connectin
 
 | Program | Runs on | Does |
 | --- | --- | --- |
-| `yyfs-hub` | a small public server | serves the web client, login with password and authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
+| `yyfs-hub` | a small public server | serves the web client, login with a password and, if turned on, an authenticator code, introduces clients to the NAS, relays (TURN over UDP, TCP and TLS) when they cannot connect directly |
 | `yyfsd` | the NAS | files, small versions of photos, movie conversion with FFmpeg, BitTorrent with Transmission, terminal |
 | `yyfs` | a Linux computer | shows your files as a folder, also offline; sends only what changed |
 | `yyfs.app` | a Mac | the same in the Finder, with a menu bar item |
@@ -71,7 +71,7 @@ sudo tests/nat.sh       # two NATs, blocked UDP and a dropped line, in network n
 
 To let an AI agent such as Codex install it, give it `.agents/skills/yyfs-install/SKILL.md`. By hand, starting from the files in `deploy/`:
 
-1. On the public server: edit `hub.ini`, copy `out/` to its `web_root`, run `yyfs-hub adduser anna` and enter the key in your authenticator app, start `yyfs-hub`.
+1. On the public server: edit `hub.ini`, copy `out/` to its `web_root`, run `yyfs-hub adduser anna`, start `yyfs-hub`. To also ask for a code from an authenticator app: `yyfs-hub twostep anna on`.
 2. Open `https://hub.example.com` and sign in. It shows the command to run on the NAS.
 3. On the NAS: put your user name in `yyfsd.service`, make `/etc/yyfs/nas.ini` and `/srv/yyfs` belong to that user, run the command as that user, start `yyfsd`. The page continues by itself.
 4. For photos and movies install `ffmpeg`, for BitTorrent `transmission-daemon` version 4. `yyfsd` runs its own copy, so turn the system's one off: `sudo systemctl disable --now transmission-daemon`. Forward the port in `[bt]` on your router for better speed.
@@ -92,7 +92,7 @@ GitHub Actions builds the app and tests it on a Mac against a real hub and NAS, 
 
 ```sh
 sudo apt install fuse3
-yyfs login https://hub.example.com anna   # asks for the password and the authenticator code
+yyfs login https://hub.example.com anna   # asks for the password
 yyfs mount                                # your files are in ~/yyfs; deploy/yyfs.service starts it at login
 yyfs status                               # connection, what is still to be sent, transfers
 ```

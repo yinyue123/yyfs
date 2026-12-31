@@ -169,11 +169,13 @@ allow_private_peers = yes
 `, { mode: 0o600 });
 
   const add = run("yyfs-hub", ["-c", f("hub.ini"), "adduser", "anna"], "a long password\n");
-  const secret = /^ {2}([A-Z2-7]{32})$/m.exec(add.out)?.[1];
-  check("adduser makes an authenticator key", add.code === 0 && secret, add.out);
+  check("adduser needs only a password", add.code === 0 && !/otpauth/.test(add.out) && !/\[totp\]/.test(readFileSync(f("hub.ini"), "utf8")), add.out);
+  const two = run("yyfs-hub", ["-c", f("hub.ini"), "twostep", "anna", "on"]), secret = /^ {2}([A-Z2-7]{32})$/m.exec(two.out)?.[1];
+  check("twostep makes an authenticator key", two.code === 0 && secret, two.out);
+  check("twostep refuses unknown users", run("yyfs-hub", ["-c", f("hub.ini"), "twostep", "eve", "on"]).code !== 0);
   check("adduser refuses a short password", run("yyfs-hub", ["-c", f("hub.ini"), "adduser", "bob"], "short\n").code !== 0);
   run("yyfs-hub", ["-c", f("hub.ini"), "adduser", "carl"], "another password\n");
-  const carlSecret = readFileSync(f("hub.ini"), "utf8").match(/\[totp\][^[]*carl = (\S+)/)[1];
+  run("yyfs-hub", ["-c", f("hub.ini"), "twostep", "carl", "on"]); run("yyfs-hub", ["-c", f("hub.ini"), "twostep", "carl", "off"]);
 
   const hub = start("yyfs-hub", ["-c", f("hub.ini"), "-v"]);
   await until("the hub", () => /yyfs-hub .*NAS/.test(hub.log));
@@ -192,6 +194,8 @@ allow_private_peers = yes
   const bad3 = await login({ user: "nobody", password: "wrong password", code: "123456" });
   const msgs = await Promise.all([bad1, bad2, bad3].map((r) => r.text()));
   check("needs both password and code, and does not say which was wrong", [bad1, bad2, bad3].every((r) => r.status === 401) && new Set(msgs).size === 1, msgs);
+  const ask = await login({ user: "anna", password: "a long password" }), blind = await login({ user: "anna", password: "wrong password" });
+  check("asks for the code only after the right password", ask.status === 401 && (await ask.json()).error === "code_needed" && !ask.headers.get("set-cookie") && blind.status === 401 && (await blind.json()).error === "unauthorized");
   check("refuses a login from another site", (await login({ user: "anna", password: "a long password", code: totp(secret) }, { origin: "https://evil.example" })).status === 403);
   const good = cli(["login", base, "anna", f("ca.pem")], `a long password\n${totp(secret)}\n`);
   check("logs in with password and code", good.code === 0, good.out);
@@ -211,7 +215,7 @@ allow_private_peers = yes
   await online();
   check("another user cannot see or reach the NAS", await (async () => {
     const args = ["-c", f("carl.ini")];
-    const r = run("yyfs-cli", [...args, "login", base, "carl", f("ca.pem")], `another password\n${totp(carlSecret)}\n`);
+    const r = run("yyfs-cli", [...args, "login", base, "carl", f("ca.pem")], "another password\n");
     return r.code === 0 && /no NAS with that name/.test(run("yyfs-cli", [...args, "test", "home"]).out);
   })());
 

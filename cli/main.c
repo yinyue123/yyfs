@@ -217,7 +217,7 @@ static int usage(void)
 {
     fprintf(stderr,
             "usage: yyfs-cli [-c client.ini] [-v] COMMAND\n"
-            "  login HUB USER [CA_FILE]   log in; asks for the password and the authenticator code\n"
+            "  login HUB USER [CA_FILE]   log in; asks for the password\n"
             "  code [NAME]                make a pairing code for a new NAS\n"
             "  turn                       list your own TURN servers\n"
             "  turn add URL USER          add one; asks for its password\n"

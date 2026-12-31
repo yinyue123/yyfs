@@ -4,7 +4,7 @@
 #   make app SIGN="Developer ID Application: ..."    signed for others
 #   make build/drive                               the extension as a test program, see tests/mac.mjs
 
-VERSION ?= 0.1.4
+VERSION ?= 0.1.5
 SIGN  ?= -
 APP   := $(B)/yyfs.app
 APPEX := $(APP)/Contents/PlugIns/yyfsFiles.appex

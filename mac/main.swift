@@ -14,10 +14,13 @@ private func finish(_ body: @escaping () async throws -> Void) -> Never {
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
 case "login" where args.count >= 3:
-    let pass = readLine() ?? "", code = readLine() ?? ""
+    let pass = readLine() ?? ""
     var why = [CChar](repeating: 0, count: 300)
     try? FileManager.default.createDirectory(atPath: Shared.dir, withIntermediateDirectories: true)
-    if engine_login(Shared.dir, args[1], args[2], pass, code, args.count > 3 ? args[3] : nil, &why, 300) != 0 { say(String(cString: why)); exit(1) }
+    let ca = args.count > 3 ? args[3] : nil
+    var r = engine_login(Shared.dir, args[1], args[2], pass, "", ca, &why, 300)
+    if r == 1 { r = engine_login(Shared.dir, args[1], args[2], pass, readLine() ?? "", ca, &why, 300) }
+    if r != 0 { say(String(cString: why)); exit(1) }
     say("Logged in as \(Shared.who ?? "?").")
 case "dir": say(Shared.dir)
 case "show": finish { try await Domain.show(); try await Domain.link(); say(try await Domain.folder().path) }

@@ -42,12 +42,12 @@ Needed: Debian 12 or later or Ubuntu 24.04 or later, `amd64` or `arm64`, and `sy
 
 ## 3. Download
 
-Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.4; use a newer version if the page has one. Do not use 0.1.0.
+Releases: https://github.com/yinyue123/yyfs/releases. They are pre-releases, so `/releases/latest` does not work. This skill was written for 0.1.5; use a newer version if the page has one. Do not use 0.1.0.
 
 Set `PKG` to `yyfs-hub`, `yyfsd` or `yyfs`:
 
 ```sh
-V=0.1.4 PKG=yyfs-hub A=$(dpkg --print-architecture)
+V=0.1.5 PKG=yyfs-hub A=$(dpkg --print-architecture)
 D=$(mktemp -d); chmod 755 "$D"; cd "$D"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/${PKG}_${V}_$A.deb"
 curl -fLO "https://github.com/yinyue123/yyfs/releases/download/v$V/SHA256SUMS"
@@ -80,11 +80,13 @@ sudo yyfs-hub -t           # must say: configuration OK
 
 The hub gets and renews a Let's Encrypt certificate by itself. For a certificate of your own, turn `[acme]` and `domains` into comments with `;` and remove the `;` from the `[tls]` part.
 
-**User:** make the account. It asks for a password of at least 6 characters and shows a key, once, for an authenticator app:
+**User:** make the account. It asks for a password of at least 6 characters:
 
 ```sh
 sudo yyfs-hub adduser NAME
 ```
+
+Login needs only the name and the password. Two-step login is off; do not turn it on unless the user asks. Then the **user** runs `sudo yyfs-hub twostep NAME on`, enters the key it shows in an authenticator app, and reloads the hub. `off` turns it off again.
 
 Start and check:
 
@@ -140,7 +142,7 @@ The web page continues by itself. Ask the user to upload a small file there and 
 **Linux computer:** install `yyfs` as in step 3. Then, as the normal user:
 
 ```sh
-yyfs login https://DOMAIN NAME          # user: asks for the password and the authenticator code
+yyfs login https://DOMAIN NAME          # user: asks for the password
 systemctl --user enable --now yyfs      # the files are in ~/yyfs
 yyfs status
 ```
@@ -157,9 +159,10 @@ yyfs status
 | `this code is wrong, used or expired` | load the web page again for a new code |
 | yyfsd cannot read or write `/etc/yyfs/nas.ini` or its key | it was paired as another user than yyfsd runs as: `sudo chown -R USER: /var/lib/yyfs` and `sudo chown USER: /etc/yyfs /etc/yyfs/nas.ini` |
 | yyfsd fails with `status=217/USER` | the user in `yyfsd.service.d/user.conf` does not exist |
-| login fails with the right password | compare the clocks (`timedatectl`): authenticator codes need the right time. After 5 failed logins, wait 15 minutes. |
+| login fails with the right password | After 10 failed logins, wait a minute, or `sudo systemctl restart yyfs-hub`. With two-step login, compare the clocks (`timedatectl`): codes need the right time. |
 | the page works, files do not connect | open UDP 3478 and 49152-49252 and TCP 3478; check `public_ip` |
-| password or key lost | **user:** `sudo yyfs-hub adduser NAME` again, then `sudo systemctl reload yyfs-hub` |
+| password lost | **user:** `sudo yyfs-hub adduser NAME` again, then `sudo systemctl reload yyfs-hub` |
+| it asks for a code and the user does not want that, or lost the key | `sudo yyfs-hub twostep NAME off`, then `sudo systemctl reload yyfs-hub`. Accounts made before 0.1.5 have codes on. |
 
 ## Update
 

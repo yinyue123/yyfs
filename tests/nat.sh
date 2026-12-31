@@ -60,7 +60,8 @@ key = $D/key
 listen = 0.0.0.0:3478
 public_ip = 50.0.1.2
 I
-key=$(echo "a long password" | "$B/yyfs-hub" -c "$D/hub.ini" adduser anna | grep -oE '^  [A-Z2-7]{32}$' | tr -d ' ')
+echo "a long password" | "$B/yyfs-hub" -c "$D/hub.ini" adduser anna > /dev/null
+key=$("$B/yyfs-hub" -c "$D/hub.ini" twostep anna on | grep -oE '^  [A-Z2-7]{32}$' | tr -d ' ')
 ns hub "$B/yyfs-hub" -c "$D/hub.ini" -v 2> "$D/hub.log" &
 sleep 0.5
 code=$(python3 -I - "$key" <<'Y'

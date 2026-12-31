@@ -1,7 +1,7 @@
 // The Linux app against a real hub and NAS.  node tests/mount.mjs [build-dir]
 // BIG=1 adds a file of 1.2 GB. Needs build/yyfs (libfuse3-dev), /dev/fuse, and root (everything runs as "nobody").
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,23 +17,17 @@ const NOBODY = ["setpriv", ["--reuid=65534", "--regid=65534", "--clear-groups", 
 const start = (name, args, user = true) => { const p = user ? spawn(NOBODY[0], [...NOBODY[1], f(name), ...args]) : spawn(f(name), args); p.log = ""; p.stdout.on("data", (d) => (p.log += d)); p.stderr.on("data", (d) => (p.log += d)); p.on("exit", (c, s) => { p.code = c ?? s; }); procs.push(p); return p; };
 const as = (cmd, args, o = {}) => { const r = spawnSync(NOBODY[0], [...NOBODY[1], cmd, ...args], { encoding: "utf8", ...o }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
 const sh = (script) => as("sh", ["-c", script], { cwd: dir });
-const totp = (secret) => {
-  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join(""), key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2))), m = Buffer.alloc(8);
-  m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const h = createHmac("sha1", key).update(m).digest();
-  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
-};
 const sum = (b) => createHash("sha1").update(b).digest("hex"), sumf = (p) => sh(`sha1sum < '${p}'`).out.slice(0, 40);
 
 async function main() {
   for (const d of ["home", "nas", "files", "m"]) fs.mkdirSync(f(d));
   fs.writeFileSync(f("hub.ini"), `[server]\nhost = localhost\nstate_dir = ${f("hub")}\n[http]\nlisten = 127.0.0.1:18190\n[turn]\nlisten = 0.0.0.0:13590\npublic_ip = 127.0.0.1\nallow_private_peers = yes\n`);
-  const secret = /^ {2}([A-Z2-7]{32})$/m.exec(spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n", encoding: "utf8" }).stdout)[1];
+  spawnSync(f("yyfs-hub"), ["-c", f("hub.ini"), "adduser", "anna"], { input: "a long password\n" });
   let hub = start("yyfs-hub", ["-c", f("hub.ini"), "-v"], false); await soon(() => /yyfs-hub .*NAS/.test(hub.log));
   fs.writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[files]\nroot = ${f("files")}\n`);
   spawnSync("chown", ["-R", "65534:65534", ...["home", "nas", "files", "m", "nas.ini"].map(f)]);
   const conf = f("home/client.ini");
-  const l = as(f("yyfs"), ["-c", conf, "login", base, "anna"], { input: `a long password\n${totp(secret)}\n` }); if (l.code) throw new Error(l.out);
+  const l = as(f("yyfs"), ["-c", conf, "login", base, "anna"], { input: "a long password\n" }); if (l.code) throw new Error(l.out);
   const code = /yyfsd pair (\S+) (\S+)/.exec(as(f("yyfs-cli"), ["-c", conf, "code", "home"]).out);
   fs.chownSync(dir, 65534, 65534); const pr = as(f("yyfsd"), ["-c", f("nas.ini"), "pair", code[1], code[2]]); if (pr.code) throw new Error(pr.out);
   fs.appendFileSync(conf, "[cache]\nmin_free_mb = 50\n");

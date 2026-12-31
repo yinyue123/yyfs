@@ -169,7 +169,7 @@ int engine_login(const char *dir, const char *hub, const char *user, const char 
     snprintf(a.conf, sizeof a.conf, "%.380s/client.ini", dir);
     int r = account_enter(&a, hub, user, pass, code, ca);
     snprintf(why, (size_t)cap, "%s", a.why);
-    return r;
+    return r < 0 && a.need_code ? 1 : r;
 }
 
 void engine_logout(const char *dir)

@@ -59,7 +59,11 @@ cJSON *account_api(account_t *a, const char *method, const char *path, cJSON *bo
     } else {
         out = cJSON_Parse(r.body);
         if (r.status != 200) {
-            account_fail(a, msg_str(out, "msg", "unexpected answer from the hub"));
+            a->need_code = !strcmp(msg_str(out, "error", ""), "code_needed");
+            if (a->need_code)
+                snprintf(a->why, sizeof a->why, "%s", msg_str(out, "msg", "")); /* a question, not a failure */
+            else
+                account_fail(a, msg_str(out, "msg", "unexpected answer from the hub"));
             cJSON_Delete(out);
             out = NULL;
         } else if (cookie_out) {
@@ -101,6 +105,7 @@ int account_enter(account_t *a, const char *hub, const char *user, const char *p
         a->hub[strlen(a->hub) - 1] = 0;
     snprintf(a->ca, sizeof a->ca, "%s", ca ? ca : "");
     a->cookie[0] = 0;
+    a->need_code = 0;
     cJSON *b = cJSON_CreateObject();
     cJSON_AddStringToObject(b, "user", user);
     cJSON_AddStringToObject(b, "password", pass);
@@ -131,10 +136,16 @@ int account_enter(account_t *a, const char *hub, const char *user, const char *p
 
 int account_login(account_t *a, const char *hub, const char *user, const char *ca)
 {
-    char pass[256], code[32];
+    char pass[256], code[32] = "";
     account_ask("Password", pass, sizeof pass, 1);
-    account_ask("Code from your authenticator app", code, sizeof code, 0);
-    if (account_enter(a, hub, user, pass, code, ca) < 0)
+    int r = account_enter(a, hub, user, pass, code, ca);
+    if (r < 0 && a->need_code) {
+        account_ask("Code from your authenticator app", code, sizeof code, 0);
+        r = account_enter(a, hub, user, pass, code, ca);
+        if (r < 0 && a->need_code)
+            fprintf(stderr, "%s: %s\n", a->prog, a->why);
+    }
+    if (r < 0)
         return 1;
     printf("Logged in to %s as %s.\n", a->hub, user);
     return 0;

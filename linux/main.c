@@ -29,7 +29,7 @@ static int usage(void)
 {
     fprintf(stderr,
             "usage: yyfs [-c client.ini] [-v] COMMAND\n"
-            "  login HUB USER [CA_FILE]  log in; asks for the password and the authenticator code\n"
+            "  login HUB USER [CA_FILE]  log in; asks for the password\n"
             "  mount [FOLDER]            show the files in FOLDER (default ~/yyfs) until it is stopped\n"
             "  status [--json]           connection, uploads that wait, transfers, cache\n"
             "  free                      remove all copies from this computer that the NAS has too\n");

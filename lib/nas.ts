@@ -60,23 +60,27 @@ export async function probe() {
     openHub();
   } catch { set({ phase: "demo" }); }
 }
-export async function login(user: string, password: string, code: string): Promise<string | null> {
+/** Null when it worked. `code`: this account also wants a code from an authenticator app. */
+export async function login(user: string, password: string, code: string): Promise<{ error: string; code?: boolean } | null> {
   try {
     const r = await fetch("/api/v1/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user, password, code }) });
-    if (!r.ok) return ((await r.json().catch(() => null)) as { msg?: string } | null)?.msg ?? "The server could not check your login.";
+    if (!r.ok) {
+      const j = (await r.json().catch(() => null)) as { error?: string; msg?: string } | null;
+      return { error: j?.msg ?? "The server could not check your login.", code: j?.error === "code_needed" };
+    }
     set({ phase: "connecting", user });
     openHub();
     return null;
-  } catch { return "The server cannot be reached."; }
+  } catch { return { error: "The server cannot be reached." }; }
 }
 /** On a NAS that belongs to someone else there is no terminal; without a NAS nothing can download. */
 const own = () => true, sample = (app: string) => app !== "downloads", noTerminal = (app: string) => app !== "terminal";
 export const useCanUse = () => useNas((s) => (s.phase === "demo" ? sample : s.owner ? own : noTerminal));
-/** Someone who opened an invitation. Without a password: what to put in the authenticator app. */
-export async function join(code: string, password?: string, totp?: string): Promise<{ user?: string; secret?: string; error?: string }> {
+/** Someone who opened an invitation. Without a password: who it is for. */
+export async function join(code: string, password?: string): Promise<{ user?: string; error?: string }> {
   try {
-    const r = await fetch("/api/v1/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password, totp }) });
-    const j = (await r.json().catch(() => null)) as { user?: string; secret?: string; msg?: string } | null;
+    const r = await fetch("/api/v1/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, password }) });
+    const j = (await r.json().catch(() => null)) as { user?: string; msg?: string } | null;
     if (!r.ok || !j) return { error: j?.msg ?? "The server could not check this invitation." };
     if (password) { set({ phase: "connecting", user: j.user }); openHub(); }
     return j;

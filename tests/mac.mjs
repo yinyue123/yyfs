@@ -2,7 +2,7 @@
 // Needs qemu, and build/vm from tests/vm/build.sh. On Linux only the connection is tested.
 // FINDER=1 also installs build/yyfs.app and works in the real folder; for test machines only.
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import { tmpdir, homedir } from "node:os";
@@ -16,12 +16,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 12000)}`); };
 const soon = async (fn, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } } return false; };
 const sha = (x) => createHash("sha1").update(x).digest("hex");
-const totp = (secret) => {
-  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join(""), key = Buffer.from(bits.match(/.{8}/g).map((x) => parseInt(x, 2))), m = Buffer.alloc(8);
-  m.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
-  const h = createHmac("sha1", key).update(m).digest();
-  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
-};
 /** A shell command on the NAS. */
 const nas = (cmd, input) => new Promise((ok, bad) => {
   const s = net.connect(9999, "127.0.0.1"); let out = "";
@@ -116,7 +110,7 @@ async function extension() {
   await ask({ do: "stop" }); drive.kill(); check("no crashes or memory errors", !/Sanitizer|Fatal error|ended: SIG(SEGV|ABRT|BUS|ILL|TRAP)/.test(dlog), () => dlog.slice(-2500));
 }
 
-async function finder(secret) { // the real thing: macOS runs the extension
+async function finder() { // the real thing: macOS runs the extension
   const app = "/Applications/yyfs.app", yyfs = app + "/Contents/MacOS/yyfs", run = (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 90000, ...o }); return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") }; };
   fs.rmSync(app, { recursive: true, force: true }); execFileSync("ditto", [b("yyfs.app"), app]);
   run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", ["-f", "-R", app]); run("pluginkit", ["-a", app + "/Contents/PlugIns/yyfsFiles.appex"]);
@@ -124,8 +118,7 @@ async function finder(secret) { // the real thing: macOS runs the extension
   // the test Macs have macOS's protection off, people's Macs do not: nothing may need an Apple developer certificate
   const ent = [app, app + "/Contents/PlugIns/yyfsFiles.appex"].map((x) => run("codesign", ["-d", "--entitlements", "-", "--xml", x]).out).join();
   check("needs no Apple developer certificate", ent.includes("app-sandbox") && !/application-groups|com\.apple\.developer/.test(ent), ent);
-  await sleep(31000); // a code works once
-  const l = run(yyfs, ["login", base, "anna"], { input: `a long password\n${totp(secret)}\n` }); check("the app logs in", l.code === 0, l.out);
+  const l = run(yyfs, ["login", base, "anna"], { input: "a long password\n" }); check("the app logs in", l.code === 0, l.out);
   const s = run(yyfs, ["show"]), at0 = s.out.trim().split("\n").at(-1); let at = at0; check("the folder is there", s.code === 0 && fs.existsSync(at), s.out);
   const why = () => { let e = ""; try { e = fs.readdirSync(at).join(); } catch (x) { e = String(x); }
     return `${at}: ${e}\n` + run("ls", ["-la", at]).out + run(yyfs, ["status"]).out + run("sh", ["-c", `d=$('${yyfs}' dir); ls -laR "$d" | head -40; grep -v session "$d/client.ini"; ls -t ~/Library/Logs/DiagnosticReports | head -5`]).out
@@ -168,8 +161,8 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
 
 try {
   if (!(await soon(() => /test NAS is up/.test(vmlog), 240000))) throw new Error("the VM does not start\n" + vmlog.slice(-3000));
-  const secret = await soon(async () => /^ {2}([A-Z2-7]{32})$/m.exec(await nas("cat /data/key"))?.[1]); if (!secret) throw new Error(await nas("cat /data/key"));
-  const cli = (...a) => { const r = spawnSync(b("yyfs-cli"), ["-c", f("client.ini"), ...a], { encoding: "utf8", timeout: 100000, input: `a long password\n${totp(secret)}\n` }); return r.stdout + r.stderr; };
+  if (!(await soon(async () => /Saved anna/.test(await nas("cat /data/key"))))) throw new Error(await nas("cat /data/key"));
+  const cli = (...a) => { const r = spawnSync(b("yyfs-cli"), ["-c", f("client.ini"), ...a], { encoding: "utf8", timeout: 100000, input: "a long password\n" }); return r.stdout + r.stderr; };
   check("logs in", await soon(() => cli("login", base, "anna").includes("Logged in"), 5000), () => cli("login", base, "anna"));
   const code = /yyfsd pair (\S+) (\S+)/.exec(cli("code", "home")), paired = await nas(`/yyfsd -c /data/nas.ini pair ${code[1]} ${code[2]} && touch /data/run`);
   const id = /\((\w+)\)/.exec(paired)?.[1]; check("the NAS is paired", id, paired); await soon(async () => /online/.test(await nas("cat /data/hub.log")));
@@ -177,7 +170,7 @@ try {
     const o = cli("test", id, ...args, "--bytes", "5000000"); check("connects: " + name, want.test(o) && /speed/.test(o), o); console.log("     " + (/speed.*/.exec(o)?.[0] ?? ""));
   }
   if (mac) try { await extension(); } catch (e) { failed++; console.log("FAIL", e.stack, dlog.slice(-1500)); drive?.kill("SIGKILL"); }
-  if (mac && process.env.FINDER) { dlog = ""; await finder(secret); }
+  if (mac && process.env.FINDER) { dlog = ""; await finder(); }
 } catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); if (whyNot) console.log(whyNot()); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
 if (mac) console.log(await nas("tail -12 /data/hub.log").catch(() => "")); drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
