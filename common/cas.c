@@ -12,6 +12,8 @@
 #include <wincrypt.h>
 #elif defined(__APPLE__) && defined(RD_DESKTOP)
 #include <Security/Security.h>
+#elif defined(RD_IOS)
+#include <CoreFoundation/CoreFoundation.h>
 #else
 #include <unistd.h>
 #endif
@@ -73,6 +75,15 @@ int rd_load_cas(mbedtls_x509_crt *ca, const char *ca_file, char *from, size_t fr
         CFRelease(anchors);
     }
     snprintf(from, fromcap, "the macOS system roots");
+#elif defined(RD_IOS)
+    /* iOS does not tell its roots: the app brings the list of the Mac it was built on */
+    char pem[1024];
+    CFURLRef u = CFBundleCopyResourceURL(CFBundleGetMainBundle(), CFSTR("cacert"), CFSTR("pem"), NULL);
+    if (u && CFURLGetFileSystemRepresentation(u, true, (UInt8 *)pem, sizeof pem))
+        mbedtls_x509_crt_parse_file(ca, pem);
+    if (u)
+        CFRelease(u);
+    snprintf(from, fromcap, "the app");
 #else
     /* static binaries: look where distributions keep the CA bundle */
     static const char *bundles[] = {

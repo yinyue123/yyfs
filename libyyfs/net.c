@@ -516,6 +516,9 @@ static void *run(void *arg)
 int net_start(const net_conf_t *c)
 {
     N.conf = *c;
+    N.stop = N.online = 0; /* after another account */
+    N.queue = NULL;
+    N.problem[0] = N.path[0] = 0;
     N.tail = &N.queue;
     N.loop = EV_DEFAULT;
     if (strncmp(c->hub, "http", 4) || peer_global_init(NULL) < 0)
@@ -642,7 +645,7 @@ int net_write(cJSON *d, int fd, int64_t size, const uint8_t *recs, size_t n, cJS
         cJSON_AddNumberToObject(d, "blocks", (double)n);
         x.need = calloc(1, n / 8 + 1);
     }
-    int r = perform(&x, recs ? "fs.put" : "fs.write", d);
+    int r = perform(&x, recs ? "fs.put" : cJSON_GetObjectItemCaseSensitive(d, "px") ? "fs.preview" : "fs.write", d);
     *node = r == NET_OK ? x.node : NULL;
     if (r != NET_OK)
         cJSON_Delete(x.node);

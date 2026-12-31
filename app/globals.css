@@ -345,3 +345,4 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 8px; margin-left: 5px
 .line .btns { display: flex; gap: 8px; }
 .pl-wait { position: absolute; inset: 0; margin: auto; z-index: 1; width: 34px; height: 34px; pointer-events: none; }
 .bt-add { display: grid; grid-template-columns: 1fr auto; gap: 8px; max-width: 820px; margin: 0 auto 14px; } .bt .ct .meter { margin: 6px 0 5px; } .bt .demo { color: var(--muted); }
+.os.only .phone .shell { padding-top: 0; } .os.only .phone .compact :is(.side, .main) { inset: 0 0 22px; } .os.only .phone .viewer { padding-top: 0; } .os.only .phone .pl-top { top: 0; } .os.only.is-phone .toast { top: 10px; }

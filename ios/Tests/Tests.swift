@@ -1,0 +1,160 @@
+// Uses the app like a person would, on a simulator. Started by tests/ios.mjs, which looks at the NAS in between.
+import XCTest
+
+final class Tests: XCTestCase {
+    let app = XCUIApplication(), springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    override func setUp() { continueAfterFailure = false }
+
+    func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        (a.name, a.lifetime) = (name, .keepAlways)
+        add(a)
+    }
+    /// Answers the questions of iOS, whatever they are now.
+    func allow(_ titles: [String], for seconds: Double = 8) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end {
+            for a in [springboard, app] {
+                for t in titles where a.buttons[t].firstMatch.exists && a.buttons[t].firstMatch.isHittable { a.buttons[t].firstMatch.tap(); return }
+            }
+            usleep(300_000)
+        }
+    }
+    func go(_ place: String) {
+        let title = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Photos", "Files", "Movies", "Documents"])).firstMatch
+        XCTAssert(title.waitForExistence(timeout: 10), app.debugDescription)
+        title.tap()
+        let b = app.buttons[place].firstMatch
+        let item = app.collectionViews.buttons[place].firstMatch
+        XCTAssert(item.waitForExistence(timeout: 5) || b.exists, app.debugDescription)
+        (item.exists ? item : b).tap()
+        XCTAssert(app.navigationBars[place].waitForExistence(timeout: 5) || app.navigationBars.staticTexts[place].exists || app.navigationBars.buttons[place].exists, app.debugDescription)
+    }
+    func account() { app.buttons["Account and backup"].firstMatch.tap() }
+
+    func test1Backup() {
+        app.launch()
+        shot("1 login")
+        let hub = app.textFields["hub"]
+        XCTAssert(hub.waitForExistence(timeout: 20))
+        hub.tap(); hub.typeText("http://localhost:18190")
+        let name = app.textFields["name"]; name.tap(); name.typeText("anna")
+        let pass = app.secureTextFields["password"]; pass.tap(); pass.typeText("a long password")
+        app.buttons["Log In"].tap()
+        allow(["Not Now"], for: 4) // to save the password
+        let on = app.buttons["Turn On Backup"]
+        XCTAssert(on.waitForExistence(timeout: 30), app.debugDescription)
+        shot("2 welcome")
+        on.tap()
+        allow(["Allow Full Access", "Allow Access to All Photos"])
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        account()
+        let done = app.staticTexts["All photos are on the NAS"]
+        XCTAssert(done.waitForExistence(timeout: 180), app.debugDescription)
+        shot("3 backed up")
+        app.buttons["Done"].firstMatch.tap()
+        sleep(2)
+        shot("4 library")
+        app.buttons.matching(identifier: "photo").allElementsBoundByIndex.last!.tap()
+        sleep(3)
+        shot("5 photo")
+        app.buttons["Back"].firstMatch.tap()
+    }
+
+    func free(_ choice: String, _ shotName: String) {
+        account()
+        app.staticTexts["Free Up iPhone Space"].firstMatch.tap()
+        let c = app.staticTexts[choice].firstMatch
+        XCTAssert(c.waitForExistence(timeout: 10), app.debugDescription)
+        c.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Older than'")).firstMatch.tap()
+        app.buttons["Any age"].firstMatch.tap()
+        sleep(1)
+        shot(shotName)
+        let b = app.buttons["Free Up Space"].firstMatch
+        XCTAssert(b.isEnabled, app.debugDescription)
+        b.tap()
+        allow(["Delete"], for: 90)
+        let r = app.staticTexts["result"]
+        for _ in 0..<4 where !r.exists { app.swipeUp(); _ = r.waitForExistence(timeout: 15) }
+        XCTAssert(r.exists, app.debugDescription)
+        shot(shotName + " done")
+        XCTAssert(r.label.contains("done"), r.label)
+    }
+
+    func test2Smaller() {
+        app.launch()
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
+        sleep(4)
+        free("Keep small copies", "6 small copies")
+    }
+
+    func test3Remove() {
+        app.launch()
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
+        sleep(4)
+        let n = app.buttons.matching(identifier: "photo").count
+        free("Remove photos", "7 remove")
+        app.terminate()
+        app.launch()
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30), "the library still shows them, from the NAS")
+        sleep(5)
+        shot("8 library from the NAS")
+        XCTAssertEqual(app.buttons.matching(identifier: "photo").count, n)
+        app.buttons.matching(identifier: "photo").allElementsBoundByIndex.last!.tap()
+        sleep(4)
+        shot("9 photo from the NAS")
+    }
+
+    func test4Files() {
+        app.launch()
+        XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
+        app.navigationBars.buttons["Photos"].firstMatch.tap()
+        sleep(1)
+        shot("10 switch")
+        app.tap()
+        go("Files")
+        XCTAssert(app.buttons["Documents"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        sleep(1)
+        shot("11 files")
+        app.buttons["Documents"].firstMatch.tap()
+        let note = app.buttons["note.txt"].firstMatch
+        XCTAssert(note.waitForExistence(timeout: 10), app.debugDescription)
+        note.tap()
+        sleep(4)
+        shot("12 look")
+    }
+
+    func test5Movies() {
+        app.launch()
+        go("Movies")
+        let m = app.buttons["movie"].firstMatch
+        XCTAssert(m.waitForExistence(timeout: 20), app.debugDescription)
+        sleep(2)
+        shot("13 movies")
+        m.tap()
+        sleep(8)
+        shot("14 movie")
+    }
+
+    func test6Word() {
+        app.launch()
+        go("Documents")
+        let d = app.buttons["Letter.docx"].firstMatch
+        XCTAssert(d.waitForExistence(timeout: 20), app.debugDescription)
+        shot("15 documents")
+        d.tap()
+        let word = app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'yyfs test letter'")).firstMatch
+        let there = word.waitForExistence(timeout: 60)
+        sleep(2)
+        shot("16 word")
+        XCTAssert(there, app.debugDescription)
+        word.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(1)
+        app.typeText("Phone ")
+        sleep(1)
+        shot("17 typed")
+        app.navigationBars.buttons["Done"].firstMatch.tap()
+        XCTAssert(app.buttons["Letter.docx"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+    }
+}

@@ -2,6 +2,7 @@
  *
  *   fs.blocks {path}  -> ack {bytes, size, mtime}, then the file's list of blocks as contents (blocks.h).
  *                        The client compares, and reads with fs.read what it lacks.
+ *                        check: from the disk, not from the list kept since the upload.
  *   fs.put {path, bytes, blocks, mtime, base, exec} -> ack; the client sends the list of blocks;
  *                        we answer on "files" with one bit for each block, 1 = needed; the client sends
  *                        those, one after another -> fs.saved {id, node}, as after fs.write

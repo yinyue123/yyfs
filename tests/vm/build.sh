@@ -22,7 +22,7 @@ modprobe -d $O/di/usr -S "$K" --show-depends virtio_net | awk '$1=="insmod"{prin
     xz -dc "$m" > "$O/root/mods/$(basename "$m" .xz)"; basename "$m" .xz >> $O/root/mods/order
 done
 cp $O/bb/usr/bin/busybox $O/root/busybox; cp tests/vm/init $B/yyfs-hub $B/yyfsd $O/root/; mv $O/root/init $O/root/yyinit; chmod +x $O/root/yyinit
-[ ! -f out/index.html ] || { cp -r out $O/root/web; rm -rf $O/root/web/samples; find $O/root/web -name "*.wasm" -delete; } # the web desktop, without the office apps
+[ ! -f out/index.html ] || { cp -r out $O/root/web; rm -rf $O/root/web/samples; [ -n "$OFFICE" ] || find $O/root/web -name "*.wasm" -delete; } # the web desktop; the office apps are large
 (cd $O/root && find . | cpio -o -H newc --quiet | gzip -1) > $O/nas.gz
 rm -rf $O/di $O/root $O/bb $O/bb.deb $O/p.xz $O/sums $O/initrd.gz
 ls -l $O

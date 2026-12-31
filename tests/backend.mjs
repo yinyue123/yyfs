@@ -1,7 +1,7 @@
 // End-to-end tests: a hub, a NAS and clients on this machine.  node tests/backend.mjs [build-dir]
 import { spawn, spawnSync, execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, statSync } from "node:fs";
+import { createHmac, randomBytes } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import dgram from "node:dgram";
@@ -204,7 +204,7 @@ allow_private_peers = yes
 
   // --- pairing
   const code = /pair \S+ (\S+)/.exec(cli(["code", "home"]).out)?.[1];
-  writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[hub]\nca_file = ${f("ca.pem")}\n`, { mode: 0o600 });
+  writeFileSync(f("nas.ini"), `[nas]\nstate_dir = ${f("nas")}\n[hub]\nca_file = ${f("ca.pem")}\n[files]\nroot = ${f("files")}\n`, { mode: 0o600 });
   const nasRun = (...a) => run("yyfsd", ["-c", f("nas.ini"), ...a]);
   check("refuses a wrong pairing code", nasRun("pair", base, "AAAA-AAAA").code !== 0);
   const pair = nasRun("pair", base, code ?? "");
@@ -287,6 +287,28 @@ allow_private_peers = yes
   await sleep(300);
   s.close();
   check("the hub survives random packets", (await get("/")).status === 200 && hub.code === undefined, hub.log.slice(-1500));
+
+  // --- what the iPhone app uses
+  if (existsSync(path.join(bin, "phone"))) {
+    const files = path.join(f("files"), "anna"), jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(30000)]), photo = randomBytes(3_300_000), at = 1.7e12 + 123;
+    const phone = async (...a) => { await sleep(20); /* reads the logs of the others meanwhile */ const r = spawnSync(path.join(bin, "phone"), [dir, ...a.map(String)], { maxBuffer: 1e8, timeout: 40000 }); return { out: r.stdout, text: r.stdout.toString("latin1").trim(), err: r.stderr.toString().trim().split("\n").pop() }; };
+    writeFileSync(f("a.heic"), photo); writeFileSync(f("a.jpg"), jpg); writeFileSync(f("empty"), "");
+    mkdirSync(path.join(files, "Photos/2026"), { recursive: true });
+    const P = "/Photos/2026/IMG 1.HEIC", sent = (await phone("send", P, f("a.heic"), at, 0, "")), [ok, digest, where] = [sent.text.split(" ")[0], sent.text.split(" ")[1], path.join(files, P)];
+    check("a photo from the phone arrives, with its date", ok === "0" && readFileSync(where).equals(photo) && Math.abs(statSync(where).mtimeMs - at) < 1, sent.text + sent.err);
+    check("the same photo is not sent twice", (await phone("send", P, f("a.heic"), at, at, digest)).text.startsWith("1 ") && (await phone("send", P, f("a.heic"), at, 0, "")).text.split(" ").pop() < 5000);
+    check("another photo with that name does not replace it", ((await phone("send", P, f("a.jpg"), at + 5000, 0, "")), readFileSync(where).equals(photo)));
+    check("a preview made by the phone is used", (await phone("preview", P, f("a.jpg"), at, 400)).text === "0" && (await phone("read", P, "", 400, 0, -1)).out.equals(jpg));
+    check("only of that version, and only a JPEG", (await phone("preview", P, f("a.jpg"), at + 1, 400)).text === "-2" && (await phone("preview", P, f("a.heic"), at, 400)).text === "-2" && (await phone("read", P, "", 400, 0, -1)).out.equals(jpg));
+    check("reads from the middle", (await phone("read", P, "", 0, 1e6, 5000)).out.equals(photo.subarray(1e6, 1e6 + 5000)));
+    check("confirms the copy on the disk", (await phone("check", P, "", digest)).text === "1");
+    // one byte turns over, and neither size nor date shows it
+    const fd = openSync(where, "r+"); writeSync(fd, Buffer.from([photo[2_000_000] ^ 1]), 0, 1, 2_000_000); closeSync(fd); utimesSync(where, new Date(at), new Date(at));
+    check("finds a damaged copy", (await phone("check", P, "", digest)).text === "0");
+    check("and a missing one", (await phone("check", "/Photos/2026/none.HEIC", "", digest)).text === "-2");
+    check("an empty file is no problem", (await phone("send", "/Photos/2026/empty", f("empty"), at, 0, "")).text.startsWith("0 "));
+    check("connects again after logging out", (await phone("again", "x")).text === "0");
+  }
 
   // --- lockout, logout, restart
   hub.kill("SIGTERM");

@@ -1,0 +1,60 @@
+# Builds the iPhone app, and uses it on a simulator against a hub and NAS in a small Linux VM.
+name: ios
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/ios.yml, ios/**, mac/engine.c, mac/engine.h, common/**, rtc/**, libyyfs/**, hub/**, nas/**, third_party/**, tests/ios.mjs, tests/vm/**, components/Shell.tsx, apps/office/**, lib/**, Makefile]
+concurrency: { group: "ios-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+
+jobs:
+  nas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross cpio xz-utils kmod
+      - run: npm install -g bun@1.5.0 && bun install --frozen-lockfile && bun run build:hub > /dev/null
+      - run: OFFICE=1 tests/vm/build.sh
+      - uses: actions/upload-artifact@v5
+        with: { name: vm, path: build/vm, retention-days: 1 }
+
+  build: # for a real iPhone; whoever installs it signs it
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          mkdir -p out-ci && (sw_vers; xcodebuild -version) | tee out-ci/machine.txt
+          set -o pipefail; xcodebuild build -project ios/yyfs.xcodeproj -target yyfs -configuration Release -sdk iphoneos SYMROOT="$PWD/build/ios-device" OBJROOT="$PWD/build/ios-device/obj" CODE_SIGNING_ALLOWED=NO 2>&1 | tee out-ci/device.txt | grep -E 'error|warning: .*(ios/|deprecated)|BUILD' || { tail -60 out-ci/device.txt; exit 1; }
+          grep -q 'BUILD SUCCEEDED' out-ci/device.txt
+        shell: bash
+      - name: Pack
+        run: mkdir -p build/Payload && cp -R build/ios-device/Release-iphoneos/yyfs.app build/Payload/ && lipo -info build/Payload/yyfs.app/yyfs && ls -l build/Payload/yyfs.app && (cd build && zip -qry ../out-ci/yyfs-iphone-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: iphone, path: out-ci, retention-days: 14 }
+
+  simulator:
+    needs: nas
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: vm, path: build/vm }
+      - name: Build
+        run: |
+          mkdir -p out-ci; make -j4 build/yyfs-cli > /dev/null
+          set -o pipefail; xcodebuild build-for-testing -project ios/yyfs.xcodeproj -scheme yyfs -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios 2>&1 | tee out-ci/build.txt | grep -E 'error|BUILD' || { tail -60 out-ci/build.txt; exit 1; }
+          grep -q 'BUILD SUCCEEDED' out-ci/build.txt
+        shell: bash
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q qemu > /dev/null
+      - name: Use it
+        run: set -o pipefail; node tests/ios.mjs 2>&1 | tee out-ci/ios.txt
+        shell: bash
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: simulator, path: out-ci, retention-days: 14 }

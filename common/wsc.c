@@ -648,6 +648,7 @@ void wsc_init(struct ev_loop *loop, wsc_cb_t cb, void *ud)
     W.cb = cb;
     W.ud = ud;
     W.fd = -1;
+    W.stopped = 0; /* after another account */
     ev_timer_init(&W.timer, on_timer, 0., 0.);
     ev_timer_init(&W.ping, on_ping, 20., 20.);
     W.inited = 1;

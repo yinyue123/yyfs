@@ -4,10 +4,11 @@
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
-import net from "node:net";
 import { tmpdir, homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
+
+import { nas, startVm } from "./vm/vm.mjs";
 
 const root = path.resolve(import.meta.dirname, ".."), b = (n) => path.resolve(root, process.argv[2] ?? "build", n), mac = process.platform === "darwin";
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "yyfs-mac-"))), f = (n) => path.join(dir, n), base = "http://localhost:18190";
@@ -16,19 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 12000)}`); };
 const soon = async (fn, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } } return false; };
 const sha = (x) => createHash("sha1").update(x).digest("hex");
-/** A shell command on the NAS. */
-const nas = (cmd, input) => new Promise((ok, bad) => {
-  const s = net.connect(9999, "127.0.0.1"); let out = "";
-  s.setTimeout(60000, () => s.destroy(new Error("the NAS shell does not answer")));
-  s.on("data", (d) => (out += d)); s.on("error", bad); s.on("close", () => { const i = out.lastIndexOf("\n__end"); if (i < 0) bad(new Error("no answer: " + out)); else ok(out.slice(0, i)); });
-  s.write(`exec 2>&1; cd /data/files/anna 2>/dev/null; ${cmd}\nprintf '\\n__end'; exit\n`);
-});
-
-const vm = spawn("qemu-system-aarch64", ["-M", "virt", "-cpu", "max,pauth-impdef=on", "-accel", "tcg,thread=multi", "-smp", "2", "-m", "2048", "-display", "none", "-no-reboot", "-serial", "stdio",
-  "-kernel", b("vm/linux"), "-initrd", b("vm/nas.gz"), "-append", "rdinit=/yyinit console=ttyAMA0 quiet panic=1", "-device", "virtio-net-pci,netdev=n,romfile=",
-  "-netdev", "user,id=n," + ["tcp:127.0.0.1:18190-:18190", "tcp:127.0.0.1:13590-:13590", "udp:127.0.0.1:13590-:13590", "tcp:127.0.0.1:9999-:9999"].map((x) => "hostfwd=" + x).join()]);
-let vmlog = ""; for (const s of [vm.stdout, vm.stderr]) s.on("data", (d) => (vmlog += d)); vm.on("error", (e) => (vmlog += e));
-
+const vm = startVm(b("vm"));
 let whyNot, drive, waits = [], dlog = "";
 const startDrive = () => {
   drive = spawn(b("drive"), [], { env: { ...process.env, YYFS_DIR: dir } }); waits = [];
@@ -164,7 +153,7 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
 }
 
 try {
-  if (!(await soon(() => /test NAS is up/.test(vmlog), 240000))) throw new Error("the VM does not start\n" + vmlog.slice(-3000));
+  if (!(await soon(() => /test NAS is up/.test(vm.log()), 240000))) throw new Error("the VM does not start\n" + vm.log().slice(-3000));
   if (!(await soon(async () => /Saved anna/.test(await nas("cat /data/key"))))) throw new Error(await nas("cat /data/key"));
   const cli = (...a) => { const r = spawnSync(b("yyfs-cli"), ["-c", f("client.ini"), ...a], { encoding: "utf8", timeout: 100000, input: "a long password\n" }); return r.stdout + r.stderr; };
   check("logs in", await soon(() => cli("login", base, "anna").includes("Logged in"), 5000), () => cli("login", base, "anna"));
@@ -175,7 +164,7 @@ try {
   }
   if (mac) try { await extension(); } catch (e) { failed++; console.log("FAIL", e.stack, dlog.slice(-1500)); drive?.kill("SIGKILL"); }
   if (mac && process.env.FINDER) { dlog = ""; await finder(); }
-} catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); if (whyNot) console.log(whyNot()); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vmlog.slice(-1500))); }
+} catch (e) { failed++; console.log("FAIL", e.stack); console.log(dlog.slice(-3000)); if (whyNot) console.log(whyNot()); console.log(await nas("tail -20 /data/hub.log /data/nas.log").catch(() => vm.log().slice(-1500))); }
 if (mac) console.log(await nas("tail -12 /data/hub.log").catch(() => "")); drive?.kill("SIGKILL"); vm.kill("SIGKILL"); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

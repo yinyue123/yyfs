@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>yyfs</string>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>NSPhotoLibraryUsageDescription</key><string>yyfs backs up your photos and videos to your own NAS, and shows them in one library.</string>
+<key>NSLocalNetworkUsageDescription</key><string>yyfs connects directly to your NAS when it is on the same network. That is faster.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>UIBackgroundModes</key><array><string>processing</string><string>fetch</string><string>audio</string></array>
+<key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.yyfs.phone.backup</string><string>app.yyfs.phone.refresh</string><string>app.yyfs.phone.now</string></array>
+</dict></plist>

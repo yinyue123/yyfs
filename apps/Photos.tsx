@@ -17,7 +17,7 @@ function Thumb({ n, onOpen, fav }: { n: FNode; onOpen: () => void; fav: boolean 
 function Viewer({ list, at, setAt, close }: { list: FNode[]; at: string; setAt: (id: string) => void; close: () => void }) {
   const i = Math.max(0, list.findIndex((n) => n.id === at)), n = list[i], focused = useFocused(), fav = useFav(), { mobile } = useWin();
   // From the NAS comes a smaller version; the original only when asked for.
-  const canSmall = isRemote() && !!n && !["svg", "gif"].includes(ext(n.path)), [full, setFull] = useState<string | null>(null), isFull = full === n?.id;
+  const canSmall = isRemote() && !!n && !["svg", "gif", "heic", "heif"].includes(ext(n.path)), [full, setFull] = useState<string | null>(null), isFull = full === n?.id;
   const small = useFileUrl(n?.path, 2048), orig = useFileUrl(canSmall && isFull ? n?.path : null), url = (isFull && orig) || small;
   const [info, setInfo] = useState(false), [zoom, setZoom] = useState(1), [dx, setDx] = useState(0), g = useRef<[number, number] | null>(null);
   const go = (d: number) => { const t = list[i + d]; if (t) { setAt(t.id); setZoom(1); } };

@@ -1,7 +1,9 @@
 "use client";
-import { useEffect, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { chooseUpload, importFiles, initFs, mkdir, uniquePath, useFs } from "@/lib/fs";
 import { isRemote, probe, useNas } from "@/lib/nas";
+import type { AppId } from "@/apps/meta";
+import { openPath } from "@/lib/open";
 import { showMenu, toast, useApplyTheme, useSettings, useViewport, useWM } from "@/lib/store";
 import { Launchpad, MenuBar } from "./desktop";
 import { Dock } from "./dock";
@@ -22,6 +24,14 @@ export default function Shell() {
   useEffect(() => { void probe(); }, []);
   useEffect(() => { if (phase === "demo" || phase === "online") void initFs(); }, [phase]);
   useEffect(() => { if (remote && user) useSettings.getState().set({ user }); }, [remote, user]);
+  // The phone app shows one document or movie in a page of its own: #file=/Documents/Plan.docx, or #app=word for a new one
+  const [only] = useState(() => { const q = new URLSearchParams(typeof location === "undefined" ? "" : location.hash.slice(1)), file = q.get("file") ?? "", app = ["word", "excel", "ppt"].find((a) => a === q.get("app")) as AppId | undefined; return file || app ? { file, app } : null; });
+  useEffect(() => {
+    if (!only || !ready || !remote) return;
+    if (only.app) useWM.getState().open(only.app); else if (useFs.getState().nodes[only.file]) openPath(only.file); else toast("This file is not there any more.");
+    /** The app calls this before it closes the page. False: not saved. */
+    Object.assign(window, { yyfsDone: async () => { for (const w of useWM.getState().wins) await useWM.getState().close(w.id); return !useWM.getState().wins.length; } });
+  }, [only, ready, remote]);
   // Keep state sensible when the layout flips between desktop and phone.
   useEffect(() => {
     const s = useWM.getState();
@@ -53,7 +63,7 @@ export default function Shell() {
   ]);
   return (
     <>
-    <div inert={setup !== "done"} className={cx("os", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
+    <div inert={setup !== "done"} className={cx("os", only && "only", m ? "is-phone" : "is-desk", wm.expose && "exposed", !m && wm.launchpad && "pad", m && wm.view)} style={{ "--vw": v.w + "px" } as CSSProperties}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
       onDrop={async (e) => { if (e.defaultPrevented || !e.dataTransfer.files.length) return; e.preventDefault(); const p = await importFiles(e.dataTransfer.files, "/Downloads"); toast(`${p.length} ${p.length === 1 ? "file" : "files"} added to Downloads`); }}>
       <div className="wall" style={{ backgroundImage: `url(/wallpapers/${wallpaper}.jpg)` }} onContextMenu={m ? undefined : deskMenu} onClick={() => useWM.setState({ expose: false })} />
@@ -62,9 +72,8 @@ export default function Shell() {
       {m ? (
         <>
           {wm.view === "switcher" && <Switcher />}
-          <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />
-          <HomeBar />
-          <FloatingBall />
+          {!only && <StatusBar light={!inApp || dark || active?.app === "terminal" || active?.app === "movies"} />}
+          {!only && <><HomeBar /><FloatingBall /></>}
         </>
       ) : (
         <><MenuBar />{wm.launchpad && <Launchpad />}<Dock /></>

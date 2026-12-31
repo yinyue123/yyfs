@@ -76,7 +76,9 @@ function Player({ n, close }: { n: FNode; close: () => void }) {
 }
 export default function Movies() {
   const { args, setArgs, setTitle } = useWin(), nodes = useFs((s) => s.nodes);
-  const list = Object.values(nodes).filter((n) => visible(n) && kindOf(n) === "video").sort((a, b) => b.mtime - a.mtime);
+  // the moving part of a Live Photo is not a movie
+  const live = (p: string) => /^\/Photos\/.*\.mov$/i.test(p) && ["HEIC", "heic", "JPG", "jpg", "JPEG", "jpeg"].some((e) => nodes[p.replace(/\w+$/, e)]);
+  const list = Object.values(nodes).filter((n) => visible(n) && kindOf(n) === "video" && !live(n.path)).sort((a, b) => b.mtime - a.mtime);
   const cur = args.path ? nodes[args.path] : undefined;
   useEffect(() => setTitle(cur ? nice(cur) : "Movies"), [cur, setTitle]);
   const upload = async () => { const p = await chooseUpload("/Movies", "video/*"); if (p.length) toast(`${p.length} added to Movies`); };

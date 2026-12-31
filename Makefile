@@ -4,6 +4,7 @@
 #                 and the Linux app (build/yyfs) if libfuse3-dev is installed
 #                 on a Mac: the command line client and build/yyfs.app
 #   make test     build and run the backend tests
+#   make IOS=iphoneos build/iphoneos/libphone.a   on a Mac: what the iPhone app is linked with
 #   make SAN=1    the same with the address and undefined behaviour sanitizers, in build/san/
 #
 # Third-party libraries are compiled from third_party/ and linked in.
@@ -21,8 +22,14 @@ MAC := 1
 # kqueue has trouble with some kinds of descriptors; poll is enough for a client
 EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_KQUEUE=0 -DEV_USE_EPOLL=0 -DEV_USE_EVENTFD=0 -DEV_USE_MONOTONIC=1 \
            -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
-OS_DEFS := -D_DARWIN_C_SOURCE -DRD_DESKTOP -DHAVE_SA_LEN -DHAVE_SIN_LEN -DHAVE_SIN6_LEN -DHAVE_SCONN_LEN -D__APPLE_USE_RFC_2292
+OS_DEFS := -D_DARWIN_C_SOURCE $(if $(IOS),-DRD_IOS,-DRD_DESKTOP) -DHAVE_SA_LEN -DHAVE_SIN_LEN -DHAVE_SIN6_LEN -DHAVE_SCONN_LEN -D__APPLE_USE_RFC_2292
+ifdef IOS # iphoneos or iphonesimulator: only the library, for ios/yyfs.xcodeproj
+B := build/$(IOS)
+unexport MACOSX_DEPLOYMENT_TARGET
+override CC := xcrun -sdk $(IOS) clang -target arm64-apple-ios17.0$(if $(filter iphonesimulator,$(IOS)),-simulator) -Iios/compat
+else
 export MACOSX_DEPLOYMENT_TARGET := 13.0
+endif
 OPT += $(if $(UNIVERSAL),-arch arm64 -arch x86_64)
 LIBTOOL := libtool -static -no_warning_for_no_symbols -o
 else
@@ -105,19 +112,23 @@ endif
 $(B)/yyfs-cli: $(call obj,$(CLI)) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 
+$(B)/phone: $(call obj,tests/phone.c ios/phone.c) $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
+	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 $(B)/keep: $(B)/obj/tests/keep.o $(B)/libyyfs.a $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 ifdef MAC
 include mac/mac.mk
 endif
+$(B)/libphone.a: $(call obj,ios/phone.c mac/engine.c $(LIB) $(COMMON) $(RTC) $(TP_SRC))
+	rm -f $@; $(LIBTOOL) $@ $^
 
-test: all $(B)/keep
+test: all $(B)/keep $(B)/phone
 	$(B)/keep
 	node tests/backend.mjs $(B)
 
 clean:
 	rm -rf build
 
--include $(patsubst %.o,%.d,$(call obj,$(COMMON) $(RTC) $(HUB) $(NAS) $(CLI) $(LIB) $(LINUX)))
+-include $(patsubst %.o,%.d,$(call obj,$(COMMON) $(RTC) $(HUB) $(NAS) $(CLI) $(LIB) $(LINUX) ios/phone.c))
 .PHONY: all test clean

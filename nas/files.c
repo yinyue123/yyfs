@@ -8,6 +8,8 @@
  *   fs.write {path, bytes, mtime?, base?} -> ack, then the client sends the contents -> fs.saved {id, node}
  *                                          base: the mtime of the version that was edited, 0 = a new file.
  *                                          If the file is not that version, both are kept.
+ *   fs.preview {path, mtime, px, bytes}    as fs.write, but it becomes the preview of that version of the file:
+ *                                          a phone can read its own photos (HEIC), FFmpeg here perhaps not
  *   fs.mkdir {path}   fs.move {from, to, origin?, replace?}   fs.copy {from, to}   fs.remove {path, base?, empty?}
  *   fs.attr {path, base?, mtime?, exec?}   -> ack {node}.  replace, base: only if it is still this version
  *   later failures: fs.failed {id, msg}
@@ -56,6 +58,7 @@ typedef struct upload {
     space_t *space;
     long id;
     int fd, ready, exec;         /* exec -1: as it was */
+    int preview;                 /* 400 or 2048: not a file but a preview of one */
     char path[3100], tmp[40];
     double bytes, got, mtime, base; /* base -1: replace whatever is there */
     char err[200];
@@ -281,16 +284,23 @@ static void op_tree(req_t *r)
     }
 }
 
-/* A smaller JPEG of a photo, or a frame of a movie, kept in .yyfs/thumbs. */
-static int make_preview(req_t *r, const char *path, int in, const struct stat *st)
+static void preview_name(const char *path, const struct stat *st, int px, char out[80])
 {
-    char key[3200], hex[41], name[80], tmp[100], scale[120], out[110];
-    uint8_t h[20], rnd[4];
-    const char *ff = rd_conf_get(N.conf, "media", "ffmpeg", "ffmpeg");
+    char key[3200], hex[41];
+    uint8_t h[20];
     int n = snprintf(key, sizeof key, "%s|%lld|%lld.%ld", path, (long long)st->st_size, (long long)st->st_mtim.tv_sec, st->st_mtim.tv_nsec);
     rd_sha1(key, (size_t)n, h);
     rd_hex(h, 20, hex);
-    snprintf(name, sizeof name, "%s-%d.jpg", hex, r->preview);
+    snprintf(out, 80, "%s-%d.jpg", hex, px);
+}
+
+/* A smaller JPEG of a photo, or a frame of a movie, kept in .yyfs/thumbs. */
+static int make_preview(req_t *r, const char *path, int in, const struct stat *st)
+{
+    char name[80], tmp[100], scale[120], out[110];
+    uint8_t rnd[4];
+    const char *ff = rd_conf_get(N.conf, "media", "ffmpeg", "ffmpeg");
+    preview_name(path, st, r->preview, name);
     int d = space_meta(r->space, path, "thumbs");
     if (d < 0)
         return -1;
@@ -495,7 +505,7 @@ static void op_blocks(req_t *r)
         fail(r, errno);
     else if (!S_ISREG(st.st_mode))
         r->err = "This is not a file.";
-    else if (!(r->mem = sync_blocks(r->space, path, fd, &st, &n)))
+    else if (!(r->mem = msg_bool(r->d, "check", 0) ? yy_blocks_of(fd, st.st_size, &n, NULL) : sync_blocks(r->space, path, fd, &st, &n)))
         fail(r, errno);
     if (fd >= 0)
         close(fd);
@@ -650,9 +660,37 @@ out:
     return r;
 }
 
+static void place_preview(upload_t *u)
+{
+    struct stat st;
+    char name[80], jpeg[3] = "";
+    int f = space_open(u->space, u->path, O_RDONLY | O_NONBLOCK, 0), t = space_meta(u->space, u->path, "tmp"), d = space_meta(u->space, u->path, "thumbs");
+    int in = t < 0 ? -1 : openat(t, u->tmp, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (f < 0 || d < 0 || in < 0 || fstat(f, &st) < 0)
+        snprintf(u->err, sizeof u->err, "%s", why(errno));
+    else if (!S_ISREG(st.st_mode) || (double)st.st_mtim.tv_sec * 1000 + (double)(st.st_mtim.tv_nsec / 1000000) != u->mtime)
+        snprintf(u->err, sizeof u->err, "%s", CHANGED);
+    else if (read(in, jpeg, 3) != 3 || memcmp(jpeg, "\xff\xd8\xff", 3))
+        snprintf(u->err, sizeof u->err, "This is not a JPEG.");
+    else if (preview_name(u->path, &st, u->preview, name), renameat(t, u->tmp, d, name) < 0)
+        snprintf(u->err, sizeof u->err, "%s", why(errno));
+    int all[] = { f, t, d, in };
+    for (size_t i = 0; i < RD_ARRAY_LEN(all); i++)
+        if (all[i] >= 0)
+            close(all[i]);
+}
+
 static void up_finish(void *arg)
 {
     upload_t *u = arg;
+    if (u->preview) {
+        place_preview(u);
+        if (u->err[0])
+            return;
+        close(u->fd);
+        u->fd = -1;
+        return;
+    }
     if (files_place(u->space, u->fd, u->tmp, u->path, sizeof u->path, u->bytes, u->mtime, u->base, u->exec, u->err, sizeof u->err) < 0)
         return;
     close(u->fd);
@@ -800,13 +838,14 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
         sync_put(s, id, d);
         return 1;
     }
-    if (!strcmp(t, "fs.write")) {
+    int preview = !strcmp(t, "fs.preview");
+    if (preview || !strcmp(t, "fs.write")) {
         const char *path = msg_str(d, "path", NULL);
         double bytes = msg_num(d, "bytes", -1);
         int n = 0;
         for (upload_t *u = s->uploads; u; u = u->next)
             n++;
-        if (!space_path_ok(path) || !path[1] || bytes < 0 || bytes > 1e15 || bytes != (double)(int64_t)bytes || n >= MAX_UPLOADS) {
+        if (!space_path_ok(path) || !path[1] || bytes < 0 || bytes > 1e15 || bytes != (double)(int64_t)bytes || (preview && bytes > 8e6) || n >= MAX_UPLOADS) {
             session_error(s, id, "bad_request", n >= MAX_UPLOADS ? "Too many uploads at once." : "This name cannot be used.");
             return 1;
         }
@@ -817,6 +856,7 @@ int files_request(session_t *s, const char *t, long id, cJSON *d)
         u->fd = -1;
         u->bytes = bytes;
         u->mtime = msg_num(d, "mtime", 0);
+        u->preview = !preview ? 0 : msg_num(d, "px", 400) <= 400 ? 400 : 2048;
         u->base = msg_num(d, "base", -1);
         u->exec = msg_bool(d, "exec", -1);
         if (!(u->mtime > 0 && u->mtime < 1e14))
