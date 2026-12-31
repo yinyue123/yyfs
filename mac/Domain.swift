@@ -13,11 +13,12 @@ enum Domain {
     }
 
     /// Shows the files of whoever is logged in, and nobody else's.
-    static func show() async throws {
+    static func show(testing: Bool = false) async throws {
         guard let who = Shared.who else { throw NSFileProviderError(.notAuthenticated) }
         for d in await all() where d.identifier.rawValue != who { try await hide(d) }
         if await present() == nil {
             let d = NSFileProviderDomain(identifier: NSFileProviderDomainIdentifier(rawValue: who), displayName: who)
+            if testing { d.testingModes = .alwaysEnabled } // for the tests: nobody is there to turn it on
             try await NSFileProviderManager.add(d)
         }
     }

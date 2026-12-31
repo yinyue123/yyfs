@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, ".."), b = (n) => path.resolve(ro
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "yyfs-mac-"))), f = (n) => path.join(dir, n), base = "http://localhost:18190";
 let passed = 0, failed = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 2500)}`); };
+const check = (name, ok, detail = "") => { if (ok) passed++; else failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : "\n     " + String(typeof detail === "function" ? detail() : detail).slice(0, 6000)}`); };
 const soon = async (fn, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { try { const v = await fn(); if (v) return v; } catch { /* not yet */ } } return false; };
 const sha = (x) => createHash("sha1").update(x).digest("hex");
 const totp = (secret) => {
@@ -127,7 +127,13 @@ async function finder(secret) { // the real thing: macOS runs the extension
   const why = () => run("log", ["show", "--last", "4m", "--style", "compact", "--predicate", '(eventMessage CONTAINS[c] "yyfs" OR process CONTAINS "yyfs") AND NOT process IN {"kernel","node"}']).out.split("\n").filter((x) => /err|fail|den|refus|crash|not |invalid/i.test(x)).slice(-12).map((x) => x.slice(0, 330)).join("\n") + "\n" + run(yyfs, ["status"]).out;
   if (s.code !== 0) return console.log(why());
   // a person turns it on in System Settings, once
-  if (run(yyfs, ["enabled"]).code !== 0) { run("pluginkit", ["-e", "use", "-i", "app.yyfs.files"]); check("sync can be turned on", await soon(() => run(yyfs, ["enabled"]).code === 0, 30000), () => run("pluginkit", ["-m", "-A", "-v", "-i", "app.yyfs.files"]).out + why()); }
+const on = (ms) => soon(() => run(yyfs, ["enabled"]).code === 0, ms);
+  if (!(await on(2000))) {
+    const again = () => { run(yyfs, ["hide"]); run("pluginkit", ["-e", "use", "-i", "app.yyfs.files"]); run("killall", ["fileproviderd"]); };
+    again(); run(yyfs, ["show"]);
+    if (!(await on(15000))) { again(); run(yyfs, ["show", "--testing"]); }
+    check("sync can be turned on", await on(15000), () => run(yyfs, ["enabled"]).out + run("fileproviderctl", ["help"]).out + run("fileproviderctl", ["dump", "app.yyfs.files"]).out.slice(0, 900) + run("sh", ["-c", "ls -la ~/Library/Application\\ Support/FileProvider; defaults read com.apple.FileProvider; defaults read com.apple.fileproviderd"]).out + run("log", ["show", "--last", "2m", "--style", "compact", "--predicate", 'process == "fileproviderd" AND eventMessage CONTAINS[c] "enabl"']).out.slice(0, 2500));
+  }
   const p = (x) => path.join(at, x), sh = (c) => run("sh", ["-c", c], { cwd: at });
   const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
   check("~/yyfs leads there", fs.realpathSync(homedir() + "/yyfs") === fs.realpathSync(at));

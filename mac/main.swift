@@ -20,7 +20,7 @@ case "login" where args.count >= 3:
     if engine_login(Shared.dir, args[1], args[2], pass, code, args.count > 3 ? args[3] : nil, &why, 300) != 0 { say(String(cString: why)); exit(1) }
     say("Logged in as \(Shared.who ?? "?").")
 case "dir": say(Shared.dir)
-case "show": finish { try await Domain.show(); try await Domain.link(); say(try await Domain.folder().path) }
+case "show": finish { try await Domain.show(testing: args.contains("--testing")); try await Domain.link(); say(try await Domain.folder().path) }
 case "enabled": finish { if await Domain.present()?.userEnabled != true { throw NSFileProviderError(.providerNotFound) } }
 case "hide": finish { try await Domain.hideAll() }
 case "status": say(FileManager.default.contents(atPath: Shared.dir + "/status").flatMap { String(data: $0, encoding: .utf8) } ?? "{\"running\":false}")
