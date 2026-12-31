@@ -20,15 +20,18 @@ final class Tests: XCTestCase {
             usleep(300_000)
         }
     }
+    /// "Photos" or "Photos, Actions Menu", as this iOS likes it.
+    var title: XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '(Photos|Files|Movies|Documents)(,.*)?'")).firstMatch }
     func go(_ place: String) {
-        let title = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Photos", "Files", "Movies", "Documents"])).firstMatch
+        let title = title
         XCTAssert(title.waitForExistence(timeout: 10), app.debugDescription)
         title.tap()
         let b = app.buttons[place].firstMatch
         let item = app.collectionViews.buttons[place].firstMatch
         XCTAssert(item.waitForExistence(timeout: 5) || b.exists, app.debugDescription)
         (item.exists ? item : b).tap()
-        XCTAssert(app.navigationBars[place].waitForExistence(timeout: 5) || app.navigationBars.staticTexts[place].exists || app.navigationBars.buttons[place].exists, app.debugDescription)
+        sleep(2)
+        XCTAssert(self.title.label.hasPrefix(place), app.debugDescription)
     }
     func account() { app.buttons["Account and backup"].firstMatch.tap() }
 
@@ -44,6 +47,7 @@ final class Tests: XCTestCase {
         let on = app.buttons["Turn On Backup"]
         XCTAssert(on.waitForExistence(timeout: 30), app.debugDescription)
         allow(["Not Now"]) // to save the password
+        sleep(3) // its window fades away
         shot("2 welcome")
         on.tap()
         allow(["Allow Full Access", "Allow Access to All Photos"])
@@ -109,7 +113,7 @@ final class Tests: XCTestCase {
     func test4Files() {
         app.launch()
         XCTAssert(app.buttons["photo"].firstMatch.waitForExistence(timeout: 30))
-        app.navigationBars.buttons["Photos"].firstMatch.tap()
+        title.tap()
         sleep(1)
         shot("10 switch")
         app.tap()
