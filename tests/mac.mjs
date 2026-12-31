@@ -148,7 +148,8 @@ subprocess.run(["killall","-KILL","fileproviderd"])`]);
   }
   spawnSync("open", [app]); check("the menu bar app runs", await soon(() => run("pgrep", ["-x", "yyfs"]).code === 0), why); // it wakes the extension when macOS has ended it
   const p = (x) => path.join(at, x), sh = (c) => run("sh", ["-c", c], { cwd: at });
-  at = run(yyfs, ["show"]).out.trim().split("\n").at(-1); const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
+  // macOS may still be starting its service again after the switch above: ask until it answers
+  let again; await soon(() => (again = run(yyfs, ["show"])).code === 0, 30000); if (again.code === 0) at = again.out.trim().split("\n").at(-1); const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
   check("~/yyfs leads there", fs.realpathSync(homedir() + "/yyfs") === fs.realpathSync(at));
   fs.writeFileSync(p("Documents/finder.txt"), "written in the folder\n"); check("a file written there arrives", await soon(async () => (await nas("cat Documents/finder.txt")) === "written in the folder\n", 60000), why);
   await nas("mkdir -p Documents/deep; echo from the NAS > Documents/deep/nas.txt"); check("and one from the NAS can be read", await soon(() => fs.readFileSync(p("Documents/deep/nas.txt"), "utf8") === "from the NAS\n", 60000), why);
