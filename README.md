@@ -101,3 +101,11 @@ local = target .gradle
 ```
 
 Copies and unsent changes are in `~/.local/share/yyfs`. Do not delete it while `yyfs status` shows something to send. Links (`ln -s`) are not possible in the folder.
+
+## License
+
+Copyright (C) 2026 YinYue
+
+yyfs is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only), without any warranty. If you give yyfs to others, changed or not, you must offer them its complete source code under the same license. The same is true if you let others use a version you changed over a network. For other terms, ask the author.
+
+The libraries in `third_party/` and the npm packages keep their own licenses.
