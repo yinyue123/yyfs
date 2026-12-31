@@ -1,14 +1,13 @@
 // Notes are text files in Documents/Notes on the NAS. Code edits programs and other texts.
 import SwiftUI
 
-struct Note: Identifiable, Hashable { let path: String, date: Date; var id: String { path } }
+struct Note: Identifiable, Hashable { let path: String, date: Date; var fresh = false; var id: String { path } }
 
 struct NotesView: View {
     static let folder = "/Documents/Notes"
     @ObservedObject private var nas = Nas.shared
     @ObservedObject private var drafts = Drafts.shared
     @State private var stack: [Note] = []
-    @State private var new: String?
     @State private var texts: [String: String] = [:]
     @State private var search = ""
 
@@ -39,7 +38,7 @@ struct NotesView: View {
             .searchable(text: $search)
             .navigationTitle("Notes").switcher()
             .toolbar { ToolbarItem(placement: .bottomBar) { HStack { Spacer(); Button { add() } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New note") } } }
-            .navigationDestination(for: Note.self) { n in TextScreen(path: n.path, fresh: n.path == new).onDisappear { new = nil; Task { texts[n.path] = try? await drafts.text(n.path) } } }
+            .navigationDestination(for: Note.self) { n in TextScreen(path: n.path, fresh: n.fresh).onDisappear { Task { texts[n.path] = try? await drafts.text(n.path) } } }
         }
     }
     private func add() {
@@ -47,8 +46,7 @@ struct NotesView: View {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let p = "\(Self.folder)/Note \(f.string(from: Date())).md"
-        new = p
-        stack = [Note(path: p, date: Date())]
+        stack = [Note(path: p, date: Date(), fresh: true)]
     }
     private func remove(_ n: Note) {
         Task {
@@ -62,7 +60,7 @@ struct CodeView: View {
     @State private var path: [String] = []
     var body: some View {
         NavigationStack(path: $path) {
-            CodeFolder(dir: "/Projects").navigationDestination(for: String.self) { p in if Nas.shared.nodes[p]?.isDir == true { CodeFolder(dir: p) } else { TextScreen(path: p, code: true) } }
+            CodeFolder(dir: "/Projects").navigationDestination(for: String.self) { p in if Nas.shared.nodes[p]?.isDir == true { CodeFolder(dir: p) } else { TextScreen(path: p, code: Nas.shared.nodes[p]?.kind != .text) } }
         }
     }
 }
@@ -121,6 +119,6 @@ struct TextSheet: View {
     let node: Node
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        NavigationStack { TextScreen(path: node.path, code: true).toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.bold() } } }
+        NavigationStack { TextScreen(path: node.path, code: node.kind == .code).toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.bold() } } }
     }
 }

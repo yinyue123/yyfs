@@ -167,6 +167,8 @@ final class Tests: XCTestCase {
         XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    func see(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
+
     func test9Notes() {
         app.launch()
         go("Notes")
@@ -178,11 +180,11 @@ final class Tests: XCTestCase {
         XCTAssert(app.staticTexts["Saved"].waitForExistence(timeout: 20), app.debugDescription)
         shot("21 note")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssert(app.staticTexts["Shopping"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssert(see("Shopping").waitForExistence(timeout: 10), app.debugDescription)
         shot("22 notes")
         app.buttons["Desktop"].firstMatch.tap()
         go("Code")
-        app.staticTexts["hello.py"].firstMatch.tap()
+        see("hello.py").tap()
         XCTAssert(t.waitForExistence(timeout: 15), app.debugDescription)
         t.tap(); t.typeText("# phone\n")
         XCTAssert(app.staticTexts["Saved"].waitForExistence(timeout: 20), app.debugDescription)
@@ -225,7 +227,7 @@ final class Tests: XCTestCase {
         app.terminate()
         app.launch()
         go("Notes")
-        XCTAssert(app.staticTexts["Written offline"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssert(see("Written offline").waitForExistence(timeout: 10), app.debugDescription)
         app.buttons["Desktop"].firstMatch.tap()
         XCTAssert(app.buttons["icon-Files"].firstMatch.waitForExistence(timeout: 5))
     }

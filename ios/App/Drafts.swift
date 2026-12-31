@@ -168,9 +168,10 @@ struct TextScreen: View {
         Group {
             if let why { ContentUnavailableView("This Cannot Be Opened", systemImage: "doc.questionmark", description: Text(why)) } else if saved == nil { ProgressView() } else { TextBox(text: $text, code: code, focus: fresh) }
         }
-        .navigationTitle(code ? (path as NSString).lastPathComponent : "").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(path.hasPrefix(NotesView.folder + "/") ? "" : (path as NSString).lastPathComponent).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Text(state).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("saved") } }
         .task {
+            if saved != nil { return } // back from another screen
             if fresh { saved = ""; return }
             do { let t = try await drafts.text(path); (text, saved) = (t, t) } catch { why = error.localizedDescription }
         }
