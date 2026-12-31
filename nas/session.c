@@ -81,6 +81,7 @@ static cJSON *path_json(session_t *s)
     cJSON_AddStringToObject(d, "path", i.path);
     cJSON_AddStringToObject(d, "relay", i.relay_url);
     cJSON_AddStringToObject(d, "remote_type", i.remote_type);
+    cJSON_AddStringToObject(d, "address", i.seen);
     cJSON_AddNumberToObject(d, "rtt_ms", i.rtt_ms);
     return d;
 }

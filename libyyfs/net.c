@@ -289,7 +289,7 @@ static void retry_in(double s)
  * waiting for that would take a minute. 1: it was so. */
 static int after_sleep(void)
 {
-    ev_tstamp t = ev_now(N.loop), gone = N.seen ? t - N.seen : 0;
+    ev_tstamp t = ev_now(N.loop), gone = t - N.seen;
     ice_info_t i = { 0 };
     N.seen = t;
     if (gone < 5)
@@ -543,7 +543,7 @@ int net_start(const net_conf_t *c)
 {
     N.conf = *c;
     N.stop = N.online = N.moved = 0; /* after another account */
-    N.seen = 0;
+    N.seen = ev_time();
     N.queue = NULL;
     N.problem[0] = N.path[0] = 0;
     N.tail = &N.queue;

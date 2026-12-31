@@ -163,7 +163,7 @@ function start() {
 }
 function drop() {
   const old = pc;
-  pc = null; sid = ""; ctrl = files = term = null;
+  pc = null; sid = ""; ctrl = files = term = null; far = near = NO_WAY; told = [];
   if (old) { old.onconnectionstatechange = null; old.close(); }
   const all = [...calls.values(), ...incoming.values(), ...saving.values()];
   calls.clear(); incoming.clear(); saving.clear();
@@ -201,7 +201,8 @@ async function onHub(m: Msg) {
         await pc.setLocalDescription();
         hub("signal", { type: "answer", sdp: pc.localDescription!.sdp }, sid);
       } else if (m.d.type === "candidate") {
-        const { type: _, ...c } = m.d;
+        const { type: _, ...c } = m.d, public_ = / (\S+) \d+ typ srflx/.exec(String(c.candidate))?.[1];
+        if (public_ && !told.includes(public_)) told.push(public_);
         await pc.addIceCandidate(c as RTCIceCandidateInit).catch(() => {}); // of a path that was given up meanwhile
       }
   }
@@ -248,7 +249,7 @@ function onCtrl(m: Msg) {
       incoming.get(id)?.no(e);
       return;
     }
-    case "path": return set({ path: m.d.path as string, relay: m.d.relay as string, rtt: m.d.rtt_ms as number });
+    case "path": return fromNas(m.d);
     case "fs.changed": return nasEvents.changed(m.d.set as NasNode[], m.d.del as string[], !!m.d.all);
     case "media.end": { const s = incoming.get(m.d.id as number); if (s) { s.want = m.d.bytes as number; if (s.got === s.want) s.ok(); } return; }
     case "fs.saved": saving.get(m.d.id as number)?.ok(m.d.node as NasNode); return;
@@ -287,11 +288,27 @@ export const call = (t: string, d: Json = {}) => sure(() => send(t, d));
 export async function refreshPath() {
   if (get().phase !== "online") return;
   const d = await send("info", {}).catch(() => null);
-  if (d) set({ path: d.path as string, relay: d.relay as string, rtt: d.rtt_ms as number });
+  if (d) fromNas(d);
 }
-type Side = { address?: string; ip?: string; port?: number; candidateType?: string };
+type Side = { address?: string; ip?: string; port?: number; candidateType?: string; relayProtocol?: string; url?: string };
+/** What the NAS says about the route, and what this browser knows: each side sees only its own relay. */
+type Way = { path: string; relay: string; address: string };
+const NO_WAY: Way = { path: "", relay: "", address: "" };
+let far = NO_WAY, near = NO_WAY, told: string[] = [];
+function showWay() {
+  const path = near.path || far.path, relayed = path.startsWith("relay"), same = far.path.startsWith("relay") === relayed;
+  // Browsers hide an address that nobody announced, as behind most home routers. Older NAS do not say it either, but where they can be found.
+  const address = near.address || (same ? far.address : "") || (!relayed && told.length ? told.join(" or ") : "");
+  const s = get(), relay = near.relay || far.relay;
+  if (s.path !== path || s.relay !== relay || s.address !== address) set({ path, relay, address });
+}
+function fromNas(d: Json) {
+  far = { path: d.path === "direct" && d.remote_type === "relay" ? "relay" : d.path as string, relay: d.relay as string, address: (d.address as string | undefined) ?? "" };
+  set({ rtt: d.rtt_ms as number });
+  showWay();
+}
 /** After a change of route the "selected" one is the old one for a while, so what received something last counts. */
-function addressOf(stats: RTCStatsReport, relayed: boolean): string {
+function wayOf(stats: RTCStatsReport): Way {
   let id = "", best: (RTCIceCandidatePairStats & { selected?: boolean }) | undefined, at = 0;
   stats.forEach((s) => {
     if (s.type === "transport" && s.selectedCandidatePairId) id = s.selectedCandidatePairId;
@@ -299,11 +316,16 @@ function addressOf(stats: RTCStatsReport, relayed: boolean): string {
   });
   if (!best && id) best = stats.get(id);
   if (!best) stats.forEach((s) => { if (s.type === "candidate-pair" && (s.selected || (s.nominated && s.state === "succeeded"))) best = s; });
-  if (!best) return "";
+  if (!best) return NO_WAY;
   const here = stats.get(best.localCandidateId) as Side | undefined, there = stats.get(best.remoteCandidateId) as Side | undefined;
-  const c = [here, there].find((x) => x?.candidateType === "relay") ?? there, a = c?.address || c?.ip || "";
-  if (relayed !== (c?.candidateType === "relay")) return "";
-  return /^[\d.]+$/.test(a) ? `${a}:${c!.port}` : /^[\da-f:.]+$/i.test(a) ? `[${a}]:${c!.port}` : ""; // some browsers hide it
+  // Chrome calls its own relay "prflx" when the NAS was faster than its server's answer, and hides the address then.
+  const mine = !!here && (here.candidateType === "relay" || !!here.relayProtocol || !!here.url?.startsWith("turn"));
+  let c = mine ? here : there;
+  if (mine && !c?.address) stats.forEach((s) => { if (s.type === "local-candidate" && s.candidateType === "relay" && s.port === here.port && s.address) c = s as Side; });
+  const a = c?.address || c?.ip || "";
+  const address = /^[\d.]+$/.test(a) ? `${a}:${c!.port}` : /^[\da-f:.]+$/i.test(a) ? `[${a}]:${c!.port}` : "";
+  if (mine) return { path: here.relayProtocol ? "relay/" + here.relayProtocol : "relay", relay: here.url ?? "", address };
+  return { path: there?.candidateType === "relay" && !far.path.startsWith("relay") ? "relay" : "", relay: "", address: (there?.candidateType === "relay") === far.path.startsWith("relay") ? address : "" };
 }
 /** Measures the speed while someone looks at it. */
 export function watchSpeed() {
@@ -314,8 +336,8 @@ export function watchSpeed() {
     const stats = await p.getStats().catch(() => null), at = performance.now();
     if (!stats || p !== pc) return;
     stats.forEach((s) => { if (s.type === "candidate-pair") { now.down += s.bytesReceived ?? 0; now.up += s.bytesSent ?? 0; } });
-    const address = addressOf(stats, get().path.startsWith("relay"));
-    if (address !== get().address) set({ address });
+    near = wayOf(stats);
+    showWay();
     if (last?.p === p && at > last.at) { const s = (at - last.at) / 1000; set({ down: Math.max(0, (now.down - last.down) / s), upward: Math.max(0, (now.up - last.up) / s) }); }
     last = { p, at, ...now };
   }, 1000);

@@ -19,9 +19,10 @@ typedef struct {
 } ice_cb_t;
 
 typedef struct {
-    const char *path;   /* "direct", "relay/udp", "relay/tcp", "relay/tls", or "none" */
+    const char *path;   /* "direct", "relay/udp", "relay/tcp", "relay/tls"; "relay": the far end's; or "none" */
     const char *remote_type; /* the far end's candidate: "host", "srflx", "prflx", "relay" */
     char relay_url[300], local[64], remote[64];
+    char seen[64];      /* our address as the far end sees it: behind a NAT, or on the relay */
     int rtt_ms;
     double silent;      /* seconds since the far end last answered; it is asked every 4 */
 } ice_info_t;

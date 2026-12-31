@@ -335,13 +335,16 @@ allow_private_peers = yes
     const ini = readFileSync(f("client.ini"), "utf8"), port = +/^url = \S+:(\d+)/m.exec(ini)[1], lines = [];
     const wire = net.createServer((a) => { const b = net.connect(port, "127.0.0.1"), l = { dead: false }, on = (x, y) => x.on("data", (d) => l.dead || y.write(d)).on("error", () => {}).on("close", () => l.dead || y.destroy()); lines.push(l); on(a, b); on(b, a); }).listen(port + 700);
     mkdirSync(f("iced")); writeFileSync(f("iced/client.ini"), ini.replace(/^(url = \S+:)\d+/m, `$1${port + 700}`), { mode: 0o600 });
-    const iced = spawn(path.join(bin, "phone"), [f("iced"), "frozen", "x"]); let said = ""; iced.stdout.on("data", (d) => (said += d));
-    await until("the phone", () => /ready/.test(said), 25000); await sleep(500);
-    iced.kill("SIGSTOP"); for (const l of lines) l.dead = true; await sleep(28000); iced.kill("SIGCONT");
-    await until("the phone after its sleep", () => /ready\s+\S+ \d+/.test(said), 95000).catch(() => {});
-    const [, how, ms] = /ready\s+(\S+) (\d+)/.exec(said) ?? [];
-    check(`an app that iOS had stopped is back at once (${ms} ms)`, how === "0" && ms < 3000, said);
-    iced.kill("SIGKILL"); wire.close();
+    for (const [when, wait] of [["right after its start", 300], ["later", 3000]]) {
+      const iced = spawn(path.join(bin, "phone"), [f("iced"), "frozen", "x"]); let said = ""; iced.stdout.on("data", (d) => (said += d));
+      await until("the phone", () => /ready/.test(said), 25000); await sleep(wait);
+      iced.kill("SIGSTOP"); for (const l of lines.splice(0)) l.dead = true; await sleep(28000); iced.kill("SIGCONT");
+      await until("the phone after its sleep", () => /ready\s+\S+ \d+/.test(said), 95000).catch(() => {});
+      const [, how, ms] = /ready\s+(\S+) (\d+)/.exec(said) ?? [];
+      check(`an app that iOS had stopped ${when} is back at once (${ms} ms)`, how === "0" && ms < 3000, said);
+      iced.kill("SIGKILL");
+    }
+    wire.close();
   }
 
   // --- lockout, logout, restart

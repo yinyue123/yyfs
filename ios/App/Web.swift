@@ -34,6 +34,8 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     }
     private var watching = false
     private var loaded = false
+    private var waiting = false // loaded before someone needs it
+    private var starting: Task<Void, Never>?
     private var home: URL?
 
     override init() {
@@ -65,11 +67,11 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
         guard Nas.shared.who != nil, !loaded || problem != nil, Router.shared.page == nil else { return }
         loaded = true
         park()
-        Task { await open(Page(app: nil), wait: true) }
+        starting = Task { await open(Page(app: nil), wait: true); starting = nil }
     }
     /// Behind the rest of the app: iOS stops pages that are in no window, and their connection with them.
     func park() {
-        guard let w = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: { $0.isKeyWindow }) else { return }
+        guard let w = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows).first(where: { $0.isKeyWindow }) else { NSLog("yyfs page: no window"); return }
         view.endEditing(true)
         view.accessibilityElementsHidden = true
         view.frame = w.bounds
@@ -78,15 +80,25 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     static func parkAgain(from v: UIView) { if let k = kept, k.view.superview === v { k.park() } }
     /// Opens it as a tab of the page that is there, or loads the page.
     func show(_ p: Page) async {
-        if problem == nil, let r = try? await view.callAsyncJavaScript("""
-            if (window.yyfsOpen) { void window.yyfsOpen(a); return true }
-            if (!window.yyfsTabs || !location.hash.includes("wait=1")) return false;
-            history.replaceState(null, "", "#" + h); return true // still connecting: it opens this then
-            """, arguments: ["a": p.ask, "h": p.hash], contentWorld: .page), r as? Bool == true { return }
+        await starting?.value
+        var none = 0
+        for _ in 0..<40 where loaded && problem == nil && none < 10 {
+            let r = try? await view.callAsyncJavaScript("""
+                if (window.yyfsOpen) { void window.yyfsOpen(a); return "yes" }
+                if (window.yyfsTabs && location.hash.includes("wait=1")) { history.replaceState(null, "", "#" + h); return "yes" } // still connecting: it opens this then
+                return document.readyState === "complete" && location.protocol !== "about:" ? "no" : "later"
+                """, arguments: ["a": p.ask, "h": p.hash], contentWorld: .page)
+            let said = r as? String ?? "nothing"
+            if said == "yes" { NSLog("yyfs page: shows %@", p.id); return }
+            if !waiting { NSLog("yyfs page: said %@", said); break }
+            if said == "no" { none += 1 } // it is there, but its program is not yet, or it is an old one
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         await open(p)
     }
     func open(_ p: Page, wait: Bool = false) async {
-        (tabs, loaded) = (false, true)
+        (tabs, loaded, waiting) = (false, true, wait)
+        NSLog("yyfs page: loads %@%@", p.id, wait ? " ahead" : "")
         var hub = [CChar](repeating: 0, count: 300), session = [CChar](repeating: 0, count: 256)
         guard engine_session(Nas.dir, &hub, 300, &session, 256) == 0, let url = URL(string: String(cString: hub) + "/?" + String(Int(Date().timeIntervalSince1970)) + "#" + p.hash + (wait ? "&wait=1" : "")), let host = url.host else { problem = "Log in again."; return }
         var d: [HTTPCookiePropertyKey: Any] = [.name: Self.cookie, .value: String(cString: session).split(separator: "=", maxSplits: 1).last.map(String.init) ?? "", .domain: host, .path: "/",
@@ -159,6 +171,7 @@ final class WebPage: NSObject, ObservableObject, WKNavigationDelegate, WKUIDeleg
     func download(_ d: WKDownload, didFailWithError e: Error, resumeData: Data?) { saving[ObjectIdentifier(d)] = nil; Router.shared.fail(e) }
     func webViewWebContentProcessDidTerminate(_ v: WKWebView) {
         (tabs, loaded) = (false, false)
+        NSLog("yyfs page: ended by iOS")
         if view.accessibilityElementsHidden { prepare() } else { problem = "The page was ended by iOS. Open it again." }
     }
 }

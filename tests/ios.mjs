@@ -25,6 +25,8 @@ let sim, runs = 0;
 /** One test of ios/Tests/Tests.swift, with its pictures. */
 const ui = (name, what) => {
   const res = f(`r${++runs}.xcresult`);
+  // what the app is busy with, should it not answer
+  if (name === "test1Backup") spawn("sh", ["-c", `for i in 1 2 3 4 5 6 7 8; do sleep 20; sample yyfs 2 -mayDie -file "${out}/sample$i.txt"; done; top -l 1 -n 12 -o cpu > "${out}/top.txt"`], { stdio: "ignore", detached: true }).unref();
   const r = spawnSync("xcodebuild", ["test-without-building", "-project", "ios/yyfs.xcodeproj", "-scheme", "yyfs", "-destination", `id=${sim}`, "-derivedDataPath", b("ios"), "-resultBundlePath", res, `-only-testing:Tests/Tests/${name}`], { cwd: root, encoding: "utf8", maxBuffer: 1e9, timeout: 600000 });
   fs.appendFileSync(path.join(out, "tests.txt"), r.stdout + r.stderr);
   try {
@@ -83,7 +85,7 @@ try {
   await log(); vm.kill("SIGKILL"); await sleep(1000);
   ui("test8Offline", "shows the home screen and photos when the NAS cannot be reached");
 } catch (e) { failed++; console.log("FAIL", e.stack, e.stderr ?? ""); await log(); }
-if (sim) try { fs.writeFileSync(path.join(out, "app.txt"), simctl("spawn", sim, "log", "show", "--last", "30m", "--style", "compact", "--predicate", 'process == "yyfs"').split("\n").slice(-1500).join("\n")); const crash = path.join(process.env.HOME, "Library/Logs/DiagnosticReports"); for (const c of fs.readdirSync(crash).filter((x) => /^yyfs/.test(x))) fs.copyFileSync(path.join(crash, c), path.join(out, c)); } catch { /* nothing to see */ }
+if (sim) try { fs.writeFileSync(path.join(out, "app.txt"), simctl("spawn", sim, "log", "show", "--last", "30m", "--style", "compact", "--predicate", 'process == "yyfs" AND NOT subsystem BEGINSWITH "com.apple.dt"').split("\n").filter((l, i, all) => /yyfs page|stopped for|WebContent|terminat/i.test(l) || i > all.length - 1500).join("\n")); const crash = path.join(process.env.HOME, "Library/Logs/DiagnosticReports"); for (const c of fs.readdirSync(crash).filter((x) => /^yyfs/.test(x))) fs.copyFileSync(path.join(crash, c), path.join(out, c)); } catch { /* nothing to see */ }
 if (sim) spawnSync("xcrun", ["simctl", "shutdown", sim]);
 vm.kill("SIGKILL"); web.close(); fs.rmSync(dir, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);

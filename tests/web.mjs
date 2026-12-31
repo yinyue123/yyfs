@@ -274,6 +274,19 @@ async function main() {
     await dock("Files"); await byText("Documents", ".side-row");
     check("and shows what changed meanwhile", await see("While away.txt"));
 
+    // --- routes that only one side knows
+    for (const [name, hook, want] of [
+      ["says Relay when only the browser uses one", () => { const O = RTCPeerConnection; window.RTCPeerConnection = class extends O { constructor(c) { super({ ...c, iceTransportPolicy: "relay" }); } setConfiguration(c) { super.setConfiguration({ ...c, iceTransportPolicy: "relay" }); } }; }, /Connected: Relay \(TURN over[^]*Relay address\s+[\d.]+:\d+\s+TURN server/],
+      ["shows an address that the browser hides", () => { const O = RTCPeerConnection; window.RTCPeerConnection = class extends O { addIceCandidate(c) { return / typ (host|srflx)/.test(c.candidate) ? Promise.resolve() : super.addIceCandidate(c); } getStats() { return super.getStats().then((r) => { window.hid = [...r.values()].some((s) => s.type === "remote-candidate" && s.candidateType === "prflx" && !s.address); return r; }); } }; }, /Connected: Direct[^]*NAS address\s+[\d.]+:\d+/],
+      ["also with an older NAS", () => { const O = RTCPeerConnection, P = JSON.parse; JSON.parse = (...a) => { const v = P(...a); if (v?.d?.address) delete v.d.address; return v; }; window.RTCPeerConnection = class extends O { addIceCandidate(c) { return / typ (host|srflx)/.test(c.candidate) ? Promise.resolve() : super.addIceCandidate(c); } }; }, /Connected: Direct[^]*NAS address\s+[\d.]+\s/],
+    ]) {
+      const q = await page.browserContext().newPage(); await q.setViewport({ width: 1300, height: 800 }); await q.evaluateOnNewDocument(hook); await q.goto(base);
+      await q.waitForSelector(".line-m > button", { timeout: 20000 }); await q.waitForSelector('[aria-label^="Connected: "]', { timeout: 20000 }).catch(() => {}); await sleep(500); await q.click(".line-m > button");
+      const says = () => q.$eval(".line-pop", (e) => e.innerText).catch((e) => String(e));
+      check(name, await soon(async () => want.test(await says()), 9000), await says()); if (/hides/.test(name)) check("which it did hide", await soon(() => q.evaluate("window.hid"), 5000));
+      if (shots) await q.screenshot({ path: path.join(shots, /hides/.test(name) ? "8-line-hidden.png" : "8-line-mine.png") }); await q.close();
+    }
+
     // --- phone
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await page.reload();
     await page.waitForSelector(".is-phone", { timeout: 20000 }); await sleep(800); await shot("9-phone");

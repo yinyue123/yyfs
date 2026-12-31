@@ -6,7 +6,7 @@ import { logout, refreshPath, setTurn, useNas, watchSpeed, type Phase } from "@/
 import { useWM } from "@/lib/store";
 import { Btn, cx, Switch } from "./ui";
 
-const PATHS: Record<string, string> = { direct: "Direct", "relay/udp": "Relay (TURN over UDP)", "relay/tcp": "Relay (TURN over TCP)", "relay/tls": "Relay (TURN over TLS)" };
+const PATHS: Record<string, string> = { direct: "Direct", relay: "Relay (TURN)", "relay/udp": "Relay (TURN over UDP)", "relay/tcp": "Relay (TURN over TCP)", "relay/tls": "Relay (TURN over TLS)" };
 export const pathLabel = (p: string) => PATHS[p] ?? "Not connected";
 export const phaseLabel = (p: Phase, path: string) => (p === "online" ? `Connected: ${pathLabel(path)}` : p === "offline" ? "The NAS is offline" : "Reconnecting…");
 const host = (u: string) => { const m = /^(turns?):([^?]+)(?:\?transport=(\w+))?/.exec(u); return m ? `${m[2]} (${m[1] === "turns" ? "TLS" : (m[3] ?? "udp").toUpperCase()})` : u; };

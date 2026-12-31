@@ -46,6 +46,7 @@ typedef struct {
     uint8_t tid[12];
     ev_tstamp next_tx, sent_at;
     int rtt_ms;
+    struct sockaddr_storage seen; /* where our checks come from, says the far end */
 } pair_t;
 
 struct ice {
@@ -177,6 +178,8 @@ static int find_remote(const ice_t *ice, const struct sockaddr_storage *a)
 static int add_remote(ice_t *ice, int type, const struct sockaddr_storage *a, uint32_t prio)
 {
     int i = find_remote(ice, a);
+    if (i >= 0 && ice->remote[i].type == C_PRFLX)
+        ice->remote[i].type = type; /* a check was faster than its announcement */
     if (i >= 0 || a->ss_family != AF_INET || ice->nremote == MAX_REMOTE)
         return i;
     rcand_t *r = &ice->remote[ice->nremote++];
@@ -383,6 +386,7 @@ static void check_response(ice_t *ice, const stun_view_t *v, int path, const str
             return;
         }
         p->rtt_ms = (int)((now(ice) - p->sent_at) * 1000);
+        stun_get_xaddr(v, STUN_A_XOR_MAPPED_ADDRESS, &p->seen);
         if (p->state != P_SUCCEEDED) {
             p->state = P_SUCCEEDED;
             if (!ice->first_ok)
@@ -695,9 +699,13 @@ void ice_info(const ice_t *ice, ice_info_t *o)
     const pair_t *p = &ice->pairs[ice->selected];
     o->path = p->path ? PATH_NAME[turnc_transport(ice->relays[p->path - 1])] : "direct";
     o->remote_type = CTYPE[ice->remote[p->remote].type];
+    if (!p->path && ice->remote[p->remote].type == C_RELAY)
+        o->path = "relay";
     o->rtt_ms = p->rtt_ms;
     o->silent = now((ice_t *)ice) - ice->consent_rx;
     addr_str(&ice->remote[p->remote].addr, o->remote, sizeof o->remote);
+    if (p->seen.ss_family)
+        addr_str(&p->seen, o->seen, sizeof o->seen);
     if (p->path)
         snprintf(o->relay_url, sizeof o->relay_url, "%s", turnc_url(ice->relays[p->path - 1]));
     for (int i = 0; i < ice->nlocal; i++)
