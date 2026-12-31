@@ -12,6 +12,7 @@
 #include "plat.h"
 #include <bcrypt.h>
 #include <direct.h>
+#elif defined(RD_IOS) /* has no sys/random.h */
 #elif defined(__APPLE__)
 #include <sys/random.h>
 #include <unistd.h>
@@ -181,7 +182,13 @@ uint64_t rd_mono_ms(void)
     return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
 }
 
-#ifdef __APPLE__
+#ifdef RD_IOS
+int rd_random(void *out, size_t n)
+{
+    arc4random_buf(out, n);
+    return 0;
+}
+#elif defined(__APPLE__)
 int rd_random(void *out, size_t n)
 {
     uint8_t *p = out;
