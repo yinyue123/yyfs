@@ -1,0 +1,56 @@
+# A tag such as v0.1.0 makes a release with packages for Debian and Ubuntu, and the Mac app.
+name: release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: read }
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm install -g bun@1.3 && bun install --frozen-lockfile && bun run build:hub && ls out/index.html
+      - uses: actions/upload-artifact@v5
+        with: { name: web, path: out, retention-days: 1 }
+
+  deb:
+    needs: web
+    strategy: { matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.runner }}
+    container: debian:12 # the oldest system the packages are for
+    steps:
+      - run: apt-get update -q && apt-get install -y -q gcc make pkg-config libfuse3-dev git ca-certificates > /dev/null
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { name: web, path: out }
+      - run: make -j4 > /dev/null && make build/keep > /dev/null && build/keep && packaging/deb.sh "${GITHUB_REF_NAME#v}"
+      - name: Try them
+        run: |
+          apt-get install -y -q ./build/packages/*.deb --no-install-recommends > /dev/null
+          for p in yyfs yyfsd yyfs-hub yyfs-cli; do ldd "$(command -v $p)" | grep "not found" && exit 1; done
+          printf '[server]\nhost = localhost\nstate_dir = /tmp/hub\n' > /tmp/hub.ini
+          echo "a long password" | yyfs-hub -c /tmp/hub.ini adduser anna | grep -q otpauth
+      - uses: actions/upload-artifact@v5
+        with: { name: "deb-${{ matrix.runner }}", path: build/packages, retention-days: 1 }
+
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - run: make -j4 UNIVERSAL=1 VERSION="${GITHUB_REF_NAME#v}" all build/keep > /dev/null && build/keep && codesign --verify --deep --strict build/yyfs.app && lipo -info build/yyfs.app/Contents/MacOS/yyfs
+      - run: mkdir p && ditto -c -k --keepParent build/yyfs.app "p/yyfs-${GITHUB_REF_NAME#v}-mac.zip"
+      - uses: actions/upload-artifact@v5
+        with: { name: mac, path: p, retention-days: 1 }
+
+  release:
+    needs: [deb, mac]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { path: got }
+      - run: |
+          mkdir p; cp got/deb-*/*.deb got/mac/*.zip p/; cd p; sha256sum * > SHA256SUMS; cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" * --verify-tag --prerelease --title "yyfs $GITHUB_REF_NAME" --notes-file ../packaging/notes.md
+        env: { GH_TOKEN: "${{ github.token }}" }

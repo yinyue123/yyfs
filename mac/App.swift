@@ -8,6 +8,8 @@ final class Model: ObservableObject {
     @Published var status: Status?
     @Published var error = ""
     @Published var busy = false
+    /// macOS asks people to turn on a new extension in System Settings.
+    @Published var off = false
     @Published var atLogin = SMAppService.mainApp.status == .enabled
 
     init() {
@@ -15,7 +17,8 @@ final class Model: ObservableObject {
             await run { if Shared.who != nil { try await Domain.show(); try await Domain.link() } }
             while true {
                 status = Status.read()
-                if who != nil && status == nil { await Domain.wake() }
+                if who != nil { off = await Domain.present()?.userEnabled == false }
+                if who != nil && status == nil && !off { await Domain.wake() }
                 try? await Task.sleep(for: .seconds(status == nil ? 5 : 1))
             }
         }
@@ -54,6 +57,7 @@ final class Model: ObservableObject {
 
     var line: String {
         guard who != nil else { return "Not logged in" }
+        if off { return "Turn on yyfs in System Settings to see your files" }
         guard let s = status else { return "Starting…" }
         if !s.online { return s.waiting + s.changes > 0 ? "Not connected. Changes are sent later." : "Not connected" }
         if let m = s.moving.first {
@@ -118,6 +122,7 @@ struct YyfsApp: App {
             if model.who == nil {
                 Button("Log In…") { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
             } else {
+                if model.off { Button("Open System Settings…") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!) } }
                 Button("Open Folder") { Task { await model.open() } }
                 Button("Log Out") { Task { await model.logout() } }
             }

@@ -9,7 +9,7 @@
 # Third-party libraries are compiled from third_party/ and linked in.
 
 CC    ?= cc
-OPT   ?= -O2 -g
+OPT   := -O2 -g
 B     := build
 ifeq ($(SAN),1)
 B     := build/san
@@ -23,11 +23,14 @@ EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_KQUEUE=0
            -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
 OS_DEFS := -D_DARWIN_C_SOURCE -DRD_DESKTOP -DHAVE_SA_LEN -DHAVE_SIN_LEN -DHAVE_SIN6_LEN -DHAVE_SCONN_LEN -D__APPLE_USE_RFC_2292
 export MACOSX_DEPLOYMENT_TARGET := 13.0
+OPT += $(if $(UNIVERSAL),-arch arm64 -arch x86_64)
+LIBTOOL := libtool -static -no_warning_for_no_symbols -o
 else
 EV_DEFS := -DEV_STANDALONE=1 -DEV_USE_EPOLL=1 -DEV_USE_POLL=1 -DEV_USE_SELECT=1 -DEV_USE_LINUXAIO=0 -DEV_USE_IOURING=0 \
            -DEV_USE_INOTIFY=0 -DEV_USE_EVENTFD=1 -DEV_USE_SIGNALFD=0 -DEV_USE_TIMERFD=0 -DEV_USE_MONOTONIC=1 \
            -DEV_USE_REALTIME=0 -DEV_USE_NANOSLEEP=1 -DEV_USE_4HEAP=1 -DEV_COMPAT3=0 -DEV_CHILD_ENABLE=0
 OS_DEFS := -D_GNU_SOURCE
+LIBTOOL := ar rcs
 endif
 DEFS    := $(OS_DEFS) $(EV_DEFS) -DMBEDTLS_CONFIG_FILE='"rd_mbedtls_config.h"' \
            -DINI_ALLOW_INLINE_COMMENTS=1 -DINI_STOP_ON_FIRST_ERROR=1 -DINI_MAX_LINE=1024
@@ -69,9 +72,9 @@ endif
 endif
 
 $(B)/libthird.a: $(call obj,$(TP_SRC))
-	rm -f $@; ar rcs $@ $^
+	rm -f $@; $(LIBTOOL) $@ $^
 $(B)/librtc.a: $(call obj,$(COMMON) $(RTC))
-	rm -f $@; ar rcs $@ $^
+	rm -f $@; $(LIBTOOL) $@ $^
 
 $(B)/obj/third_party/usrsctp/%.o: third_party/usrsctp/%.c Makefile
 	@mkdir -p $(@D)
@@ -88,7 +91,7 @@ $(B)/yyfs-hub: $(call obj,$(HUB)) $(B)/librtc.a $(B)/libthird.a
 $(B)/yyfsd: $(call obj,$(NAS)) $(B)/librtc.a $(B)/libthird.a
 	$(CC) $(OPT) $(LDFLAGS) -o $@ $^ $(LIBS)
 $(B)/libyyfs.a: $(call obj,$(LIB))
-	rm -f $@; ar rcs $@ $^
+	rm -f $@; $(LIBTOOL) $@ $^
 $(B)/obj/linux/%.o: linux/%.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(FUSE_C) $(WARN) -MMD -MP -c $< -o $@

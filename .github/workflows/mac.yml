@@ -4,7 +4,7 @@ name: mac
 on:
   workflow_dispatch:
   push:
-    paths: [.github/workflows/mac.yml, mac/**, common/**, rtc/**, libyyfs/**, cli/**, hub/**, nas/**, third_party/**, tests/mac.mjs, tests/keep.c, tests/drive/**, tests/vm/**, Makefile]
+    paths: [.github/workflows/mac.yml, mac/**, common/**, rtc/**, libyyfs/**, cli/**, hub/**, nas/**, third_party/**, tests/mac.mjs, tests/keep.c, tests/drive/**, tests/vm/**, packaging/notices.sh, Makefile]
 concurrency: { group: "mac-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 
@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross cpio xz-utils kmod
       - run: tests/vm/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with: { name: vm, path: build/vm, retention-days: 1 }
 
   mac:
@@ -24,13 +24,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
         with: { name: vm, path: build/vm }
       - name: About this machine
         run: mkdir -p out-ci && (sw_vers; uname -m; xcodebuild -version; csrutil status; node --version) 2>&1 | tee out-ci/machine.txt
       - name: Build
-        run: set -o pipefail; make -k -j4 all build/keep build/drive 2>&1 | { grep -v -E '^(cc|ar|rm -f|sed) ' || true; } | tee out-ci/build.txt
+        run: set -o pipefail; make -k -j4 UNIVERSAL=1 all build/keep build/drive 2>&1 | { grep -v -E '^(cc|ar|rm -f|sed|set -e) ' || true; } | tee out-ci/build.txt
         shell: bash
       - name: The store
         run: set -o pipefail; build/keep 2>&1 | tee out-ci/keep.txt
@@ -40,8 +40,7 @@ jobs:
         run: set -o pipefail; FINDER=1 node tests/mac.mjs 2>&1 | tee out-ci/mac.txt
         shell: bash
       - name: Pack the app
-        if: success()
-        run: ditto -c -k --keepParent build/yyfs.app out-ci/yyfs-mac.zip
-      - uses: actions/upload-artifact@v4
+        run: lipo -info build/yyfs.app/Contents/MacOS/yyfs && codesign --verify --deep --strict build/yyfs.app && ditto -c -k --keepParent build/yyfs.app out-ci/yyfs-mac.zip
+      - uses: actions/upload-artifact@v5
         if: always()
         with: { name: mac, path: out-ci, retention-days: 14 }

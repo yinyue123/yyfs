@@ -21,10 +21,11 @@ case "login" where args.count >= 3:
     say("Logged in as \(Shared.who ?? "?").")
 case "dir": say(Shared.dir)
 case "show": finish { try await Domain.show(); try await Domain.link(); say(try await Domain.folder().path) }
+case "enabled": finish { if await Domain.present()?.userEnabled != true { throw NSFileProviderError(.providerNotFound) } }
 case "hide": finish { try await Domain.hideAll() }
 case "status": say(FileManager.default.contents(atPath: Shared.dir + "/status").flatMap { String(data: $0, encoding: .utf8) } ?? "{\"running\":false}")
 case let a? where !a.hasPrefix("-"):
-    say("usage: yyfs login HUB USER [CA_FILE] | show | hide | status | dir")
+    say("usage: yyfs login HUB USER [CA_FILE] | show | enabled | hide | status | dir")
     exit(2)
 default: YyfsApp.main() // macOS itself may give arguments that begin with -
 }

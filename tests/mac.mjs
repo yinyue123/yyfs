@@ -102,7 +102,7 @@ async function extension() {
   await ask({ do: "get", path: "/Movies/other.bin", file: f("g") }); check("and comes back whole", sha(fs.readFileSync(f("g"))) === (await nasSha("Movies/other.bin")));
   // --- offline, restarts
   await nas("echo cold > Documents/cold.txt"); await soon(async () => (await ask({ do: "stat", path: "/Documents/cold.txt" })).size === 5);
-  await nas("rm /data/run; pkill yyfsd"); await soon(async () => (await status()).online === false, 60000);
+  await nas("rm /data/run; killall yyfsd"); if (!(await soon(async () => (await status()).online === false, 60000))) throw new Error("still online");
   const off = await ask({ do: "make", path: "/Documents/offline.txt", file: local("s", "offline\n") }); check("goes on working without the NAS", off.id && !off.sent, show(off));
   const cold = await ask({ do: "get", path: "/Documents/cold.txt", file: f("g") }); check("a file that is not here gives an error macOS tries again", cold.error?.endsWith("-1004"), show(cold));
   const place = (await ask({ do: "changes" })).error ?? (await ask({ do: "place" })).at; await sleep(6000);
@@ -126,6 +126,8 @@ async function finder(secret) { // the real thing: macOS runs the extension
   const s = run(yyfs, ["show"]), at = s.out.trim().split("\n").at(-1); check("the folder is there", s.code === 0 && fs.existsSync(at), s.out);
   const why = () => run("log", ["show", "--last", "4m", "--style", "compact", "--predicate", '(eventMessage CONTAINS[c] "yyfs" OR process CONTAINS "yyfs") AND NOT process IN {"kernel","node"}']).out.split("\n").filter((x) => /err|fail|den|refus|crash|not |invalid/i.test(x)).slice(-12).map((x) => x.slice(0, 330)).join("\n") + "\n" + run(yyfs, ["status"]).out;
   if (s.code !== 0) return console.log(why());
+  // a person turns it on in System Settings, once
+  if (run(yyfs, ["enabled"]).code !== 0) { run("pluginkit", ["-e", "use", "-i", "app.yyfs.files"]); check("sync can be turned on", await soon(() => run(yyfs, ["enabled"]).code === 0, 30000), () => run("pluginkit", ["-m", "-A", "-v", "-i", "app.yyfs.files"]).out + why()); }
   const p = (x) => path.join(at, x), sh = (c) => run("sh", ["-c", c], { cwd: at });
   const up = await soon(() => fs.readdirSync(at).includes("Documents"), 60000); check("and shows what is on the NAS", up, why); if (!up) return;
   check("~/yyfs leads there", fs.realpathSync(homedir() + "/yyfs") === fs.realpathSync(at));
