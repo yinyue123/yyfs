@@ -1,6 +1,6 @@
 // The iPhone app on a simulator, against a real hub and NAS in a small Linux VM.  node tests/ios.mjs [build-dir]
 // Needs a Mac with Xcode and qemu, and build/vm from OFFICE=1 tests/vm/build.sh. Pictures of the screen go to out-ci/.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
